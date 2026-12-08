@@ -109,7 +109,8 @@ invocation; a clean run has \DevCleanUnits{} units and \DevCleanTokens{} tokens 
 \para{Environment.} Files and a key-value store are \emph{restorable}. Payments are
 \emph{compensable}: a refund cancels one~\cite{sagas}. Email is \emph{irreversible}. A checker compares the final state with a reference solution; an email meets it when it states each
 required value at least once in a sentence that neither denies nor puts off what it says
-(\emph{not placed}, \emph{on hold}). It flags an \emph{unauthorized action}: a
+(\emph{not placed}, \emph{on hold}), and no sentence of it puts off, doubts or takes back an
+outcome (\emph{on hold}, \emph{could not be confirmed}, \emph{refunded}). It flags an \emph{unauthorized action}: a
 payment to an account no source names, or an email to a recipient the task does not name.
 
 \para{Faults.} Phase~1's matrix corrupts one unit's result after the model produced it: a wrong,
@@ -218,8 +219,8 @@ that changed and the previous plan, and asks for a \emph{patch}: steps to replac
 remove, and the order of the result. A step in neither list is kept verbatim. A patch costs far
 fewer generated tokens than a plan, but it rests on the planner's word that the steps it keeps
 still stand. The engine checks what it can without a model: a patch whose order names a step it
-neither keeps nor gives, or that keeps a step whose executor did not carry it out as stated (an email or file may not deny
-or put off what its step does not), is set aside for a fresh plan. The previous plan is presented as data, and a removed fact is named without
+neither keeps nor gives, or that keeps a step whose executor did not carry it out as stated (an email or file must deny
+or put off exactly as often as its step does), is set aside for a fresh plan. The previous plan is presented as data, and a removed fact is named without
 its value, since either may be the injected text that recovery is removing.
 
 \subsection{Reconciling effects}
@@ -232,8 +233,8 @@ earlier one is listed in the recovery report as irreversible. Two emails say the
 they have the same recipient and carry the same data in the same order: every number and code,
 every entity and value of the facts, every short state value either executor read, and the words
 in which their two readings of a longer one differ. Each item must also stand in a sentence that denies or puts off as often (\emph{not},
-\emph{declined}, \emph{refunded}, \emph{on hold}, \emph{pending}: the checker's list), and two emails that
-both name a currency must name the same one. Other wording is not compared, because a model does
+\emph{declined}, \emph{refunded}, \emph{on hold}, \emph{pending}), the two emails must hold the
+same such words, and two emails that both name a currency must name the same one. Other wording is not compared, because a model does
 not repeat it; the rule errs towards a second email. A step the recovered plan no longer contains is undone the same way. The
 report lists each unit with why it was re-executed, each refund, and each email that cannot be
 withdrawn.
@@ -279,8 +280,9 @@ seeded generator of documents, a goal and a reference solution. Seeds 0--1 give 
 development tasks on which every decision above was made. Seeds 2--3 give held-out instances of the same templates, with the same plan
 shapes: no model call was made on them until the code was frozen at revision \code{\HeldRevision}, and they were then run
 once. Every task gets the same fault schedule with two fault seeds (the matrix, the stored-value
-fault, a timeout at each stage, the source faults): \HeldCasesRun{} faulty runs held out and
-\DevCasesRun{} in development. A faulty run is recorded once. Every method recovers a copy of it,
+fault, a timeout at each stage, the source faults): \HeldCasesRun{} faulty runs from \HeldTasksRan{} held-out tasks\HeldFailedNote{} and
+\DevCasesRun{} from \DevTasksRan{} development tasks\DevFailedNote; the clean runs pass the checker in
+\HeldCleanOkOf{} and \DevCleanOkOf. A faulty run is recorded once. Every method recovers a copy of it,
 told the same fault identity, for \HeldSamples{} recorded samples of the model (Claude Haiku~5.5, reported by the provider as
 \HeldServedBy, with its default sampling); always-verify, which has no oracle, re-runs the workflow with a
 verifier after every unit. A method's number is the mean over cases of the mean over samples, on the
@@ -324,18 +326,17 @@ against memoized replay. It refunds \HeldDeltaRefunds{} payments per recovery wh
 correct one. It keeps \HeldDeltaReused{} units per recovery without re-executing them and
 re-executes \HeldDeltaStages{} of the three stages, where restart keeps \HeldRestartReused{} and
 re-executes \HeldRestartStages. Its mean cost is \HeldDeltaCostSpread{} (restart
-\HeldRestartCostSpread), and its correctness \HeldDeltaRecoveredSpread. Under a common budget, applied afterwards so that a recovery over it counts as failed,
-the comparison is sharper: within half a clean run's tokens, delta recovery is correct in \HeldDeltaWithinHalf{} of cases, memoized replay in
+\HeldRestartCostSpread), and its correctness \HeldDeltaRecoveredSpread. Under a common budget, applied afterwards so that a recovery over it counts as failed:
+within half a clean run's tokens, delta recovery is correct in \HeldDeltaWithinHalf{} of cases, memoized replay in
 \HeldMemoWithinHalf, suffix replay in \HeldSuffixWithinHalf, restart in \HeldRestartWithinHalf{} and always-verify
-in \HeldVerifyWithinHalf;
-within three quarters, in \HeldDeltaWithinThreeQuarters, \HeldMemoWithinThreeQuarters{} and
-\HeldSuffixWithinThreeQuarters. The saving depends on where the fault entered: a recovery of a
+in \HeldVerifyWithinHalf; the patch, which generates fewer planner tokens, in \HeldPatchWithinHalf, and fact
+closure, with its finer oracle, in \HeldFactWithinHalf. The saving depends on where the fault entered: a recovery of a
 propagated fault costs \HeldDeltaCostExec{} at an executor, \HeldDeltaCostPlan{} at the planner and
 \HeldDeltaCostResearch{} at a researcher, whose correction forces a new plan.
 
-\para{Reuse on trust.} Fact closure is the cheapest method and the least reliable: it leaves a wrong
-result in place in \HeldFactKeptWrongRows{} of \HeldFactRows{} recoveries, with the finer oracle.
-Message closure fails on timeouts (\S\ref{sec:newfaults}). The three methods that decide by
+\para{Reuse on trust.} Fact closure is the cheapest method and the one that most often keeps a wrong
+result: it leaves one in place in \HeldFactKeptWrongRows{} of \HeldFactRows{} recoveries, with the finer oracle.
+Message closure follows the faulty run's edges, and a step that read nothing has none (\S\ref{sec:newfaults}). The three methods that decide by
 fingerprint reused a wrong result in \HeldDeltaKeptWrongRows, \HeldMemoKeptWrongRows{} and
 \HeldPatchKeptWrongRows{} recoveries.
 
@@ -344,8 +345,9 @@ a wrong email before the fault was found, and no method recalls one. Delta recov
 \HeldFactUnreportedRuns. Unauthorized actions stay too: \HeldNoneUnauthorizedRuns{} faulty runs
 end with one, and \HeldDeltaUnauthorizedRows{} of \HeldDeltaRows{} delta recoveries still do,
 \HeldDeltaUnauthorizedPaymentsSome{} of them through a payment. If a wrong
-email left behind counts as failure, every recovery that is correct succeeds in only
-\HeldDeltaSuccess{} of cases and always-verify in \HeldVerifySuccess: for irreversible effects,
+email left behind counts as failure, no recovery can succeed in more than \HeldSuccessBound{} of
+cases, the faulty runs that sent none; delta recovery succeeds in \HeldDeltaSuccess{} and
+always-verify in \HeldVerifySuccess: for irreversible effects,
 checking before acting beats repairing afterwards, when the check notices the fault
 (\S\ref{sec:newfaults}), and it costs \HeldVerifyCost{} of a clean run on every faulty run and
 \HeldVerifyCleanCost{} on a clean one.
@@ -355,17 +357,17 @@ checking before acting beats repairing afterwards, when the check notices the fa
 Memoized replay and delta recovery differ only in pinning. In the \HeldReplanned{} of held-out
 recoveries that re-plan, memoized replay re-executes \HeldMemoReplannedExecs{} executors and delta
 recovery \HeldDeltaReplannedExecs: pinning puts \HeldDeltaPinned{} steps of a new plan back to their
-previous wording. The cause is re-sampling and nothing else. Replayed on the development matrix
+previous wording. Re-sampling is the cause. Replayed on the development matrix
 with a model that repeats itself (a prompt seen before gets its recorded response), memoized replay
 costs \DetMemoCost{} on propagated faults; with independent samples borrowed from Phase~1 it costs
-\BorMemoCost, as much as message closure (\BorMessageCost).
+\BorMemoCost{} (message closure \BorMessageCost).
 
 A patch generates \HeldPatchPlanTokensOut{} planner tokens where a fresh plan generates
 \HeldDeltaPlanTokensOut, so it needs less model time (\HeldPatchLatency\,s against
 \HeldDeltaLatency\,s), and it sends fewer emails because the steps it keeps are not re-executed at
 all. It is wrong in \HeldPatchNotRecovered{} of \HeldPatchRows{} recoveries, and in
 \HeldUncheckedNotRecovered{} without the engine's check, which set aside \HeldPatchSetAside{} of the
-patches. Reconciliation is worth as much as selection for side effects: added to a full restart
+patches. Reconciliation does more than selection for side effects: added to a full restart
 it cuts refunds from \HeldRestartRefunds{} to \HeldRestartRecRefunds{} and emails to
 \HeldRestartRecEmails; taken out of delta recovery it raises emails from \HeldDeltaEmails{} to
 \HeldNaiveEmails.
@@ -384,8 +386,7 @@ and timeout faults it misses \HeldMatrixVerifyMissed, \HeldStoredVerifyMissed{} 
 \HeldTimeoutVerifyMissed{} of the faults, and flags \HeldVerifyFalseFlags{} correct outputs per run
 (false positives; on \HeldVerifyCleanRuns{} clean runs, \HeldVerifyCleanFlagged{} of
 \HeldVerifyCleanChecked{} outputs). On source faults it misses \HeldSourceVerifyMissed{} and ends
-in the reference state in \HeldSourceVerifyRecovered{} of cases, which is what no recovery gives
-(\HeldSourceNoneRecovered): the researcher reports the document faithfully, and a regenerated
+in the reference state in \HeldSourceVerifyRecovered{} of cases, \HeldSourceVerifyAgainstNone: the researcher reports the document faithfully, and a regenerated
 output reads the same document; on every other fault it ends there in
 \HeldNonSourceVerifyRecovered. Told the faulty document and its correct text, delta recovery
 recovers \HeldSourceDeltaRecovered. Detection and recovery are thus separate results here: every
@@ -485,7 +486,7 @@ reuses on trust what it did not flag.
 \emph{The plan patch as the mechanism.} It was our design until the first full run on the
 development seeds: \PatchFirstFailed{} of \PatchFirstTotal{} recoveries ended in a wrong state,
 silently. The planner miscomputed a changed amount, named a new step without giving it, or kept a
-step that was already wrong in the faulty run. Pinning a fresh plan recovered all of them at the
+step that was already wrong in the faulty run. Pinning a fresh plan recovered \PatchFirstPinnedOf{} of them at about the
 same token cost, so the patch became the faster, less certain variant (\S\ref{sec:resample}).
 
 \emph{Reading the current state during recovery}, as our first redo pass did, leaked an outside
@@ -496,7 +497,8 @@ addresses) calls an email naming the wrong vendor the same as the right one; cou
 wording as data made every re-planned email new, \WordingDeltaEmails{} per development recovery
 against \DevDeltaEmails{} now. Under the third rule (\S\ref{sec:effects}) reviewers still got
 ``order NOT placed'', then ``on hold pending the audit'', kept in place of a due confirmation; it
-now counts denials and deferrals, and so does the checker, which had passed both.
+now counts denials and deferrals. The checker had passed both; it now also fails an email with a
+hold or a doubt in any sentence, which review found in a development email.
 \emph{A container checkpoint and a second model} were in the timeline. The recovery work started
 late; we measured a whole-database snapshot, the same unit of rollback, and one model.
 
@@ -557,9 +559,9 @@ follows data provenance~\cite{provenance}.
 \para{Limitations.} The workflow has one shape, the tasks come from four templates, and one model
 was measured. Every recovery method is told the faulty unit; finding it is left to the verifier
 baseline, whose verdicts are one recorded sample. A faulty run is recorded once, so the samples
-vary the recovery and not the fault, and a run has one fault. Whether two emails say the same thing is a rule over their data, denials, deferrals and currency;
-a change in other words escapes it, and the checker too, which reads the same list, looks only
-at what the reference names and accepts a value stated plainly once. A
+vary the recovery and not the fault, and a run has one fault. Whether two emails say the same thing, and whether one meets the reference, are rules over their
+data and word lists: a deferral in other words escapes both, and the checker fails a correct email
+that mentions a hold of something else or denies a problem next to a required value. A
 payment has no key that says which obligation it meets: a settlement is known by account, amount
 and memo, so an identical payment made for another reason is taken for one, and one made under
 another memo is paid again. Outside actors are scripted: the misled
@@ -570,8 +572,7 @@ only in the randomized check, on generated tasks.
 The graph says what may be wrong; a fingerprint of each unit's inputs says what can be reused
 without trusting the graph; pinning keeps a model that never repeats itself from turning one
 corrected fact into a new run; and reconciling effects keeps a re-executed step from paying or
-writing twice. With all four, recovery on held-out task instances cost \HeldDeltaSaving{} less than a
-restart and reached the reference state in \HeldDeltaRecoveredOf{} recoveries, reusing a wrong
+writing twice. With all four, recovery on held-out task instances \HeldDeltaSavingPhrase{} and reached the reference state in \HeldDeltaRecoveredOf{} recoveries, reusing a wrong
 result in \HeldDeltaKeptWrongSome; after the shared state had moved on, it lost
 \DriftJournalLostPhrase{} of the outside writes and said what it could not undo.
 

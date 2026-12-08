@@ -58,6 +58,7 @@ class LLMStats:
     live_input_tokens: int = 0
     live_output_tokens: int = 0
     refusals: int = 0
+    unusable: int = 0  # live calls answered and billed with nothing usable (cut off, not JSON); they raised
     retried_calls: int = 0  # live calls answered only after a retry; their waits are not model time
     retries: int = 0
     served_by: dict[str, int] = field(default_factory=dict)  # model reported by the endpoint -> live calls
@@ -73,6 +74,15 @@ class CacheMiss(RuntimeError):
 
 class SpendCapReached(RuntimeError):
     """Raised before a model call once the calls already made have cost the cap."""
+
+
+class UnusableResponse(RuntimeError):
+    """A model call that was answered, and billed, with nothing usable: cut off at the token limit,
+    or text that is not JSON. Its tokens count toward spend and the cap before it is raised."""
+
+    def __init__(self, message: str, input_tokens: int, output_tokens: int):
+        super().__init__(message)
+        self.input_tokens, self.output_tokens = input_tokens, output_tokens
 
 
 class LLM:
@@ -94,6 +104,10 @@ class LLM:
         # already in flight. Cache hits cost nothing.
         self.cap_usd: float | None = None
         self.usd_per_mtok: tuple[float, float] = (0.0, 0.0)
+        # One lock per cache key: two tasks that issue the same prompt at once get one model call,
+        # and the second reads what the first recorded, so every live result can be replayed.
+        self._key_locks: dict[str, threading.Lock] = {}
+        self._key_locks_guard = threading.Lock()
 
     def spent_usd(self) -> float:
         return (self.stats.live_input_tokens * self.usd_per_mtok[0]
@@ -123,21 +137,45 @@ class LLM:
             path = Path(borrowed) / f"{key}.json"
             if not path.exists():
                 raise CacheMiss(f"sample {salt!r} has no recorded response for {key[:12]}")
+        if path is None or borrowed is not None:
+            return self._answer(path, started, system, user, schema, oracle)
+        with self._key_locks_guard:
+            lock = self._key_locks.setdefault(key, threading.Lock())
+        with lock:
+            return self._answer(path, started, system, user, schema, oracle)
+
+    def _answer(self, path: Path | None, started: float, system: str, user: str, schema: dict[str, Any],
+                oracle: Oracle | None) -> LLMResult:
+        """The recorded response at `path` if there is one, else a model call recorded there."""
         if path is not None and path.exists():
             rec = json.loads(path.read_text(encoding="utf-8"))
             with self.stats.lock:
                 self.stats.cache_hits += 1
                 self.stats.untimed_hits += "elapsed_s" not in rec
+            if "unusable" in rec:  # the sample's answer was unusable when it was recorded
+                raise UnusableResponse(rec["unusable"], rec["input_tokens"], rec["output_tokens"])
             return LLMResult(rec["data"], rec["input_tokens"], rec["output_tokens"],
                              cached=True, refused=rec.get("refused", False),
                              elapsed_s=time.perf_counter() - started,
                              model_s=rec.get("elapsed_s", 0.0))
         if self.cache_only:
-            raise CacheMiss(f"no recorded response for {key[:12]}")
+            raise CacheMiss(f"no recorded response for {path.stem[:12] if path else 'an uncached call'}")
         if self.cap_usd is not None and self.spent_usd() >= self.cap_usd:
             raise SpendCapReached(f"model calls so far cost ${self.spent_usd():.2f}; the cap is ${self.cap_usd:.2f}")
 
-        result = self._call(system, user, schema, oracle)
+        try:
+            result = self._call(system, user, schema, oracle)
+        except UnusableResponse as exc:
+            with self.stats.lock:
+                self.stats.live_calls += 1
+                self.stats.unusable += 1
+                self.stats.live_input_tokens += exc.input_tokens
+                self.stats.live_output_tokens += exc.output_tokens
+            if path is not None:  # recorded too, so a replay meets the same answer
+                self._record(path, {"unusable": str(exc), "input_tokens": exc.input_tokens,
+                                    "output_tokens": exc.output_tokens,
+                                    "wall_s": round(time.perf_counter() - started, 4)})
+            raise
         result.elapsed_s = time.perf_counter() - started
         result.model_s = result.attempt_s if result.attempt_s is not None else result.elapsed_s
         with self.stats.lock:
@@ -150,15 +188,19 @@ class LLM:
             if result.served_by:
                 self.stats.served_by[result.served_by] = self.stats.served_by.get(result.served_by, 0) + 1
         if path is not None:
-            tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({
+            self._record(path, {
                 "data": result.data, "input_tokens": result.input_tokens,
                 "output_tokens": result.output_tokens, "refused": result.refused,
                 "elapsed_s": round(result.model_s, 4), "wall_s": round(result.elapsed_s, 4),
             } | ({"served_by": result.served_by} if result.served_by else {})
-              | ({"retries": result.retries} if result.retries else {})), encoding="utf-8")
-            tmp.replace(path)
+              | ({"retries": result.retries} if result.retries else {}))
         return result
+
+    @staticmethod
+    def _record(path: Path, rec: dict[str, Any]) -> None:
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(rec), encoding="utf-8")
+        tmp.replace(path)
 
     def _call(self, system: str, user: str, schema: dict[str, Any],
               oracle: Oracle | None) -> LLMResult:

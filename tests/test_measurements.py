@@ -1,4 +1,7 @@
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from unittest.mock import patch
 
@@ -6,6 +9,7 @@ import pandas as pd
 import pytest
 
 from srmas.faults.injector import FaultSpec
+from srmas.llm.base import LLM, CacheMiss, LLMResult, UnusableResponse
 from srmas.llm.mock import MockLLM
 from srmas.llm.triton_client import BudgetExceeded, TritonLLM
 from srmas.tasks.templates import make_suite
@@ -181,3 +185,54 @@ def test_a_verifier_flag_is_classed_by_what_the_flagged_unit_had_to_do_with_the_
     monkeypatch.setattr(agents, "verify", flagging(lambda role, k: role == "planner"))
     row = driver.verified(task, llm, None, None, clean)
     assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (0, 0, 1)
+
+
+class _Slow(LLM):
+    """A model that takes a while and numbers its answers."""
+    name = "slow"
+
+    def __init__(self, cache_dir):
+        super().__init__(cache_dir)
+        self.calls = 0
+        self.count = threading.Lock()
+
+    def _call(self, system, user, schema, oracle):
+        with self.count:
+            self.calls += 1
+            n = self.calls
+        time.sleep(0.2)
+        return LLMResult({"n": n}, 10, 5)
+
+
+def test_two_tasks_that_ask_the_same_prompt_at_once_get_one_model_call(tmp_path):
+    llm = _Slow(tmp_path)
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(lambda _: llm.complete("system", "user", {}), range(4)))
+    assert llm.calls == 1 and llm.stats.live_calls == 1 and llm.stats.cache_hits == 3
+    assert [a.data for a in answers] == [{"n": 1}] * 4  # every task saw what the cache holds
+    with ThreadPoolExecutor(2) as pool:  # different prompts still run side by side
+        started = time.perf_counter()
+        list(pool.map(lambda u: llm.complete("system", u, {}), ["a", "b"]))
+    assert llm.calls == 3 and time.perf_counter() - started < 0.35
+
+
+def test_an_unusable_answer_is_billed_recorded_and_met_again_on_replay(tmp_path):
+    class CutOff(LLM):
+        name = "cut"
+
+        def _call(self, system, user, schema, oracle):
+            raise UnusableResponse("hit max_tokens", 1000, 8000)
+
+    llm = CutOff(tmp_path)
+    llm.cap_usd, llm.usd_per_mtok = 1.0, (1.0, 5.0)
+    with pytest.raises(UnusableResponse):
+        llm.complete("system", "user", {})
+    assert llm.stats.live_calls == 1 and llm.stats.unusable == 1
+    assert llm.spent_usd() == pytest.approx(0.041)  # 1000 in at $1/M, 8000 out at $5/M
+    replay = CutOff(tmp_path)
+    replay.cache_only = True
+    with pytest.raises(UnusableResponse):
+        replay.complete("system", "user", {})
+    assert replay.stats.live_calls == 0 and replay.stats.cache_hits == 1
+    with pytest.raises(CacheMiss):
+        replay.complete("system", "another prompt", {})
