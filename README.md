@@ -136,7 +136,12 @@ run's place and checks every unit before the workflow acts on it.
 - **Cost.** Paired by case, delta recovery saves 0.56 of a clean run's tokens against a full
   restart (95% interval 0.54 to 0.59, resampling tasks) and 0.12 (0.09 to 0.15) against memoized
   replay, which differs from it only in pinning. Within half a clean run's tokens, delta recovery is
-  correct in 55% of cases, restart and always-verify in none.
+  correct in 55% of cases, restart and always-verify in none. The saving depends on the fault: delta
+  recovery costs 0.55 in the 156 cases where the fault propagated (46% less than restart) and 0.33
+  in the other 148.
+- **Sample size.** The 912 delta recoveries are not independent. The 669 that re-plan share 24 new
+  plans, one per task and sample. All 24 are right, which only bounds the rate of wrong plans below
+  12% (95%).
 - **Reuse on trust.** Fact closure, the cheapest method, keeps a wrong result in 51 of 912
   recoveries; the three methods that decide by input fingerprint keep none.
 - **Detection.** Always-verify, which must find the fault itself, misses 81.2% of the faults that

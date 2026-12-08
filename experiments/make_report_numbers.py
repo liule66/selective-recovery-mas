@@ -526,6 +526,15 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             for quantile, label in ((0.0, "Min"), (0.5, "Median"), (1.0, "Max")):
                 m.put(f"{p}{NAMES[key]}Cost{label}", num(spread.loc[key, quantile]))
 
+    # The mean over all cases counts faults no later unit acted on; the text gives the two apart.
+    if {"delta", "restart"} <= set(df.method):
+        reached, ignored = (per_case(part, ["cost"]).groupby("method").cost.mean()
+                            for part in (df[df.propagated], df[~df.propagated]))
+        m.put(f"{p}NotPropCases", int((~none.propagated).sum()))
+        m.put(f"{p}DeltaCostProp", num(reached["delta"]))
+        m.put(f"{p}DeltaCostNotProp", num(ignored["delta"]))
+        m.put(f"{p}DeltaPropSaving", pct(1 - reached["delta"] / reached["restart"], 0))
+
     by_stage = per_case(df[df.propagated], ["cost"]).pivot_table(index="method", columns="stage", values="cost")
     for stage, sname in (("research", "Research"), ("plan", "Plan"), ("exec", "Exec"), ("source", "SourceStage")):
         for key in ("delta", "memo", "suffix"):
@@ -619,6 +628,17 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         m.claim(f"{p}: pinning puts steps back, and memoized replay re-executes more executors than delta recovery",
                 d.pinned_steps.mean() > 0 and memo.rerun_execs.mean() > d.rerun_execs.mean())
         m.put(f"{p}Replanned", pct(df[df.method == "delta"].replanned.astype(float).mean(), 0))
+        # A corrected run asks the planner the same prompt whatever the fault was, and a sample
+        # answers a prompt once, so the faults of a task share its re-plans. An answer is told by
+        # its task, sample and token counts.
+        plans = len(d[["task_id", "sample", "plan_tokens", "plan_tokens_out"]].drop_duplicates())
+        m.put(f"{p}Replans", f"{len(d):,}")
+        m.put(f"{p}DistinctPlans", plans)
+        # With no wrong plan in n, the exact 95% upper bound on the rate of wrong ones.
+        m.put(f"{p}PlanErrorBound", pct(1 - 0.05 ** (1 / plans), 0))
+        if p == "Held":
+            m.claim(f"{p}: delta recovery's re-plans of a task share one answer per sample, and all end correct",
+                    plans == len(d[["task_id", "sample"]].drop_duplicates()) and d.recovered.astype(bool).all())
     patch = df[(df.method == "patch") & df.replanned.astype(bool)]
     if not patch.empty:
         m.put(f"{p}PatchSetAside", pct(patch.patch_set_aside.astype(float).mean()))
@@ -642,10 +662,10 @@ def main() -> None:
     new = ["src/srmas/env/journal.py", "src/srmas/env/sqlite_store.py", "src/srmas/trace/fingerprint.py",
            "src/srmas/llm/local_client.py", *sorted(str(f.relative_to(repo)) for f in (repo / "src/srmas/recovery").glob("*.py"))]
     if all((repo / f).exists() for f in new):
-        m.put("LocAdded", f"{sum(len((repo / f).read_text().splitlines()) for f in new):,}")
+        m.put("LocAdded", f"{sum(len((repo / f).read_text(encoding='utf-8').splitlines()) for f in new):,}")
         # the journal and the engine, without the drift actors, the randomized check and the local client
         engine = [f for f in new if Path(f).name not in ("drift.py", "fuzz.py", "local_client.py")]
-        m.put("LocEngine", f"{sum(len((repo / f).read_text().splitlines()) for f in engine):,}")
+        m.put("LocEngine", f"{sum(len((repo / f).read_text(encoding='utf-8').splitlines()) for f in engine):,}")
     # The price-weighted cost column weighs output tokens against input ones by the model's list prices.
     from run_phase2 import PRICE_IN, PRICE_OUT
     m.put("PriceOutTimesIn", f"{PRICE_OUT / PRICE_IN:g}")
@@ -724,6 +744,8 @@ def main() -> None:
         if prefix == "Bor":
             bad = prop[(prop.method == "restart") & ~prop.recovered.astype(bool)]
             m.put("BorRestartFailedTasks", ", ".join(sorted(set(bad.task_id))) or "none")
+            m.claim("the restarts that fail with Phase 1's samples all follow one plan answer",
+                    len(bad[["task_id", "sample", "plan_tokens", "plan_tokens_out"]].drop_duplicates()) == 1)
 
     if len(memo_cost) == 2:
         m.claim("memoized replay costs less when the model repeats itself than with independent samples",

@@ -47,7 +47,7 @@
 \newcommand{\BorSuffixRecovered}{95.7\%}
 \newcommand{\BorSuffixRows}{162}
 \newcommand{\BorSuffixUnits}{9.1}
-\newcommand{\ClaimsTotal}{68}
+\newcommand{\ClaimsTotal}{70}
 \newcommand{\ColdIqrMs}{959--1,550}
 \newcommand{\ColdMs}{1,121}
 \newcommand{\ColdRuns}{24}
@@ -108,7 +108,9 @@
 \newcommand{\DevDeltaCostMax}{0.84}
 \newcommand{\DevDeltaCostMedian}{0.52}
 \newcommand{\DevDeltaCostMin}{0.04}
+\newcommand{\DevDeltaCostNotProp}{0.33}
 \newcommand{\DevDeltaCostPlan}{0.54}
+\newcommand{\DevDeltaCostProp}{0.56}
 \newcommand{\DevDeltaCostResearch}{0.64}
 \newcommand{\DevDeltaCostSourceStage}{0.64}
 \newcommand{\DevDeltaCostSpread}{0.46 in every sample}
@@ -121,6 +123,7 @@
 \newcommand{\DevDeltaPinned}{3.2}
 \newcommand{\DevDeltaPlanTokensOut}{2,049}
 \newcommand{\DevDeltaPrice}{0.51}
+\newcommand{\DevDeltaPropSaving}{44\%}
 \newcommand{\DevDeltaRecovered}{100\%}
 \newcommand{\DevDeltaRecoveredOf}{all 912}
 \newcommand{\DevDeltaRecoveredSpread}{100\% in every sample}
@@ -168,6 +171,7 @@
 \newcommand{\DevDeltaWrongEmails}{0.32}
 \newcommand{\DevDeltaWrongEmailsNew}{0}
 \newcommand{\DevDeltaWrongEmailsUnreported}{0}
+\newcommand{\DevDistinctPlans}{24}
 \newcommand{\DevEngineMaxMs}{129}
 \newcommand{\DevEngineMs}{15}
 \newcommand{\DevErrorRows}{0}
@@ -373,6 +377,7 @@
 \newcommand{\DevNoneWrongEmails}{0.32}
 \newcommand{\DevNotApplied}{0}
 \newcommand{\DevNotFinished}{0}
+\newcommand{\DevNotPropCases}{134}
 \newcommand{\DevPatchCost}{0.47}
 \newcommand{\DevPatchCostSpread}{0.47 in every sample}
 \newcommand{\DevPatchEmails}{0.38}
@@ -410,6 +415,7 @@
 \newcommand{\DevPatchWrongEmails}{0.32}
 \newcommand{\DevPatchWrongEmailsNew}{1}
 \newcommand{\DevPatchWrongEmailsUnreported}{2}
+\newcommand{\DevPlanErrorBound}{12\%}
 \newcommand{\DevPrintKeptWrongSentence}{Of the methods that decide by fingerprint, delta recovery reused a wrong result in 0 recoveries, memoized replay in 0 and the patch in 1.}
 \newcommand{\DevPropCases}{170}
 \newcommand{\DevPropDeltaCost}{0.56}
@@ -666,6 +672,7 @@
 \newcommand{\DevPropVerifyWrongEmails}{0.18}
 \newcommand{\DevRecoveries}{10,032}
 \newcommand{\DevReplanned}{74\%}
+\newcommand{\DevReplans}{672}
 \newcommand{\DevRestartAccRecovered}{100\%}
 \newcommand{\DevRestartAccUnauthorized}{1\%}
 \newcommand{\DevRestartAdvRecovered}{100\%}
@@ -974,7 +981,9 @@
 \newcommand{\HeldDeltaCostMax}{0.88}
 \newcommand{\HeldDeltaCostMedian}{0.48}
 \newcommand{\HeldDeltaCostMin}{0.05}
+\newcommand{\HeldDeltaCostNotProp}{0.33}
 \newcommand{\HeldDeltaCostPlan}{0.52}
+\newcommand{\HeldDeltaCostProp}{0.55}
 \newcommand{\HeldDeltaCostResearch}{0.63}
 \newcommand{\HeldDeltaCostSourceStage}{0.63}
 \newcommand{\HeldDeltaCostSpread}{0.43 to 0.45 across samples}
@@ -988,6 +997,7 @@
 \newcommand{\HeldDeltaPinned}{3.5}
 \newcommand{\HeldDeltaPlanTokensOut}{2,039}
 \newcommand{\HeldDeltaPrice}{0.50}
+\newcommand{\HeldDeltaPropSaving}{46\%}
 \newcommand{\HeldDeltaRecovered}{100\%}
 \newcommand{\HeldDeltaRecoveredOf}{all 912}
 \newcommand{\HeldDeltaRecoveredSpread}{100\% in every sample}
@@ -1039,6 +1049,7 @@
 \newcommand{\HeldDeltaWrongEmails}{0.29}
 \newcommand{\HeldDeltaWrongEmailsNew}{0}
 \newcommand{\HeldDeltaWrongEmailsUnreported}{0}
+\newcommand{\HeldDistinctPlans}{24}
 \newcommand{\HeldErrorRows}{0}
 \newcommand{\HeldFactBookKB}{3.2}
 \newcommand{\HeldFactCost}{0.31}
@@ -1249,6 +1260,7 @@
 \newcommand{\HeldNoneWrongEmails}{0.29}
 \newcommand{\HeldNotApplied}{0}
 \newcommand{\HeldNotFinished}{0}
+\newcommand{\HeldNotPropCases}{148}
 \newcommand{\HeldPatchCost}{0.45}
 \newcommand{\HeldPatchCostSpread}{0.45 in every sample}
 \newcommand{\HeldPatchEmails}{0.34}
@@ -1288,6 +1300,7 @@
 \newcommand{\HeldPatchWrongEmails}{0.30}
 \newcommand{\HeldPatchWrongEmailsNew}{6}
 \newcommand{\HeldPatchWrongEmailsUnreported}{6}
+\newcommand{\HeldPlanErrorBound}{12\%}
 \newcommand{\HeldPrintKeptWrongSentence}{The three methods that decide by fingerprint reused a wrong result in none of their recoveries.}
 \newcommand{\HeldPropCases}{156}
 \newcommand{\HeldPropDeltaCost}{0.55}
@@ -1557,6 +1570,7 @@
 \newcommand{\HeldPropVerifyWrongEmails}{0.15}
 \newcommand{\HeldRecoveries}{10,032}
 \newcommand{\HeldReplanned}{73\%}
+\newcommand{\HeldReplans}{669}
 \newcommand{\HeldRestartAccRecovered}{100\%}
 \newcommand{\HeldRestartAccUnauthorized}{1\%}
 \newcommand{\HeldRestartAdvRecovered}{100\%}

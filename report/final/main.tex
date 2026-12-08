@@ -34,7 +34,7 @@ plan it replaces so that restated steps do not count as changed, and applies onl
 that differ from those already made.
 On held-out task instances with Claude Haiku~5.5 it restores the reference payments, stored values,
 files and required emails in \HeldDeltaRecoveredOf{} recoveries at \HeldDeltaCost{} of a clean run's
-tokens, where a full restart needs \HeldRestartCost, and refunds \HeldDeltaRefunds{} payments per
+tokens (\HeldDeltaCostProp{} when the fault had propagated), where a full restart needs \HeldRestartCost, and refunds \HeldDeltaRefunds{} payments per
 recovery instead of \HeldRestartRefunds. No method recalls an email, and \HeldNoneWrongEmailRuns{} of
 the \HeldCases{} faulty runs had sent a wrong one: counting those as failures it succeeds in
 \HeldDeltaSuccess, the most any recovery of a faulty run can; always-verify, which runs in the
@@ -152,7 +152,7 @@ the order is the recovered plan's: a step reads what the steps before it in that
 wherever the faulty run had them. Against outside writers only times count: a step sees the last
 value an outside writer had stored by its time, unless the recovered run's own write stands at or
 after it. A source document edited after the run thus reads as it was, and a value another actor
-stored during the run is seen only by the steps after it, as in the faulty run.
+stored during the run is seen only by later steps.
 
 \subsection{One engine, seven methods}
 \label{sec:engine}
@@ -173,7 +173,7 @@ Patch & inputs changed & patch & reconcile \\
 \bottomrule
 \end{tabular}
 \caption{Methods as settings of the engine. \emph{Pinned}: a fresh plan whose steps are put back to their previous wording (\S\ref{sec:delta}). \emph{Redo}: every withdrawn effect is made again.
-$^\dagger$Also told which facts or steps of the faulty unit were corrupted.}
+$^\dagger$Also told which facts or steps were corrupted.}
 \label{tab:methods}
 \end{table}
 Table~\ref{tab:methods} lists the methods. Suffix replay is the checkpoint ``time travel'' of agent
@@ -230,8 +230,7 @@ their readings of a longer one differ), each item in a sentence that denies or p
 often (\emph{not}, \emph{refunded}, \emph{on hold}, \emph{pending}), with the same such words and,
 where both name currencies, the same ones. Other wording is not compared, because a model does not repeat it; the rule
 errs towards a second email. A step the recovered plan no longer contains is undone the same way. The
-report lists each unit with why it was re-executed, each refund, and each email that cannot be
-withdrawn.
+report lists why each unit was re-executed, each refund, and each email that cannot be withdrawn.
 
 \subsection{After the environment has moved on}
 \label{sec:drift}
@@ -246,7 +245,7 @@ account, amount and memo) is not made again, a refund of a payment that was righ
 replaced is a conflict: nothing is paid, and the report says what is owed. Because every read is
 logged with its time, recovery also names each outside reader whose read would have returned
 something else in the recovered run, and each input of the recovered run that an outside actor
-has changed since it was read. It cannot re-run the readers; it can say who was misled and what is stale.
+has changed since it was read. It cannot re-run the readers.
 
 \section{Implementation}
 \label{sec:impl}
@@ -309,23 +308,25 @@ its cost by at most \HeldMaxCostSpread.}
 \label{tab:main}
 \end{table*}
 On the held-out task instances (Table~\ref{tab:main}) delta recovery ends in the reference state in \HeldDeltaRecoveredOf{} recoveries, at \HeldDeltaCost{} of a clean run's tokens where full restart needs
-\HeldRestartCost, suffix replay \HeldSuffixCost{} and memoized replay \HeldMemoCost. Paired by
-case it \HeldDeltaVsRestartSaving{} of a clean run against restart and \HeldDeltaVsMemoSaving{}
+\HeldRestartCost, suffix replay \HeldSuffixCost{} and memoized replay \HeldMemoCost. The
+recoveries are not independent: the \HeldReplans{} that re-plan share \HeldDistinctPlans{} new plans, one
+per task and sample. All are right, which only bounds the rate of wrong plans below
+\HeldPlanErrorBound{} (95\%). Paired by case it \HeldDeltaVsRestartSaving{} of a clean run against restart and \HeldDeltaVsMemoSaving{}
 against memoized replay. It refunds \HeldDeltaRefunds{} payments per recovery where restart refunds
 \HeldRestartRefunds, and sends \HeldDeltaEmails{} emails where restart sends \HeldRestartEmails;
 \HeldDeltaEmailsAgain{} and \HeldRestartEmailsAgain{} of them repeat a correct email its recipient
-already had. It keeps \HeldDeltaReused{} units per recovery without re-executing them and
-re-executes \HeldDeltaStages{} of the three stages, where restart keeps \HeldRestartReused{} and
-re-executes \HeldRestartStages. No method adapts its work to a budget, so a recovery over one
+already had. It keeps \HeldDeltaReused{} units per recovery and
+re-executes \HeldDeltaStages{} of the three stages. No method adapts its work to a budget, so a recovery over one
 counts as failed. Within half a clean run's tokens delta recovery is correct in
 \HeldDeltaWithinHalf{} of cases, memoized replay in \HeldMemoWithinHalf, suffix replay in
-\HeldSuffixWithinHalf, the patch (fewer planner tokens) in \HeldPatchWithinHalf{} and fact closure
+\HeldSuffixWithinHalf, the patch in \HeldPatchWithinHalf{} and fact closure
 (finer oracle) in \HeldFactWithinHalf; restart and always-verify, never below \HeldRestartCostMin{}
 and \HeldVerifyCostMin, in none. Within 1.1 restart, suffix replay, memoized replay and delta
 recovery are all correct, always-verify in \HeldVerifyWithinOne. Weighted by price (an output token
 costs \PriceOutTimesIn{} input ones), delta recovery costs \HeldDeltaPrice, restart \HeldRestartPrice,
-the patch \HeldPatchPrice{} and always-verify \HeldVerifyPrice. The saving depends on where the fault entered: delta recovery of a
-propagated fault costs \HeldDeltaCostExec{} at an executor, \HeldDeltaCostPlan{} at the planner and
+the patch \HeldPatchPrice{} and always-verify \HeldVerifyPrice. The saving depends on the fault: delta
+recovery costs \HeldDeltaCostNotProp{} in the \HeldNotPropCases{} cases where it did not propagate and
+\HeldDeltaCostProp{} in the \HeldPropCases{} where it did: \HeldDeltaCostExec{} at an executor, \HeldDeltaCostPlan{} at the planner and
 \HeldDeltaCostResearch{} at a researcher, whose correction forces a new plan.
 
 \para{Reuse on trust.} Fact closure is the cheapest method and the one that most often keeps a wrong
@@ -439,9 +440,7 @@ all of its keys.
 \begin{figure}[t]
 \centering
 \includegraphics{figures/fig_restore.pdf}
-\caption{Restoring a SQLite database after a run of ten writes (median of \BenchRepeats{}, from a
-run of its own; in the suite's run, also committed, every operation was slower at
-\BenchSuiteFirstKeys{} keys than at \BenchSuiteSecondKeys). The snapshot is a full copy; we did
+\caption{Restoring a SQLite database after a run of ten writes (median of \BenchRepeats{}). The snapshot is a full copy; we did
 not measure a copy-on-write one.}
 \label{fig:restore}
 \end{figure}
@@ -452,9 +451,9 @@ taking and restoring it grow with the database (Fig.~\ref{fig:restore}): at \Ben
 \BenchSnapMB\,MB, \BenchSnapTakeMs\,ms to take and \BenchSnapRestoreMs\,ms to restore, and it takes
 the \BenchLost{} later writes of other clients back with it. The write log adds \BenchLogBytes{}
 bytes for the run and withdraws it in at most \BenchLogRestoreMaxMs\,ms at every size in the run shown
-(in the suite's run, \BenchSuiteLogRestoreMs\,ms at \BenchKeys{} keys and \BenchSuiteLogRestoreMaxMs\,ms at
-its slow first size); at \BenchKeys{} keys it takes \BenchLogGrowth{} times as long as at \BenchKeysPrev{}
-in the two runs. Our store keeps every version and never compacts.
+(in a second committed run, \BenchSuiteLogRestoreMs\,ms at \BenchKeys{} keys and \BenchSuiteLogRestoreMaxMs\,ms at
+\BenchSuiteFirstKeys, where every operation was slow);
+at \BenchKeys{} keys it takes \BenchLogGrowth{} times as long as at \BenchKeysPrev{} in the two runs. Our store never compacts.
 
 \subsection{Overhead}
 A run's journal takes \HeldJournalKB\,KB and its fingerprints \HeldFingerprintKB\,KB, against
@@ -463,8 +462,8 @@ the journal in memory, recording both adds \TrackAddedMs\,ms to a run (\TrackAdd
 over the development tasks), next to the \HeldCleanModelS\,s of model time of a held-out clean run
 (median). With every model call
 answered from the cache, the engine recovers a stored run in \ColdSteadyMs\,ms in a running process
-(median of \ColdRuns{} runs). Started as a new process, a recovery takes \ColdMs\,ms (quartiles \ColdIqrMs), about what starting Python and loading the model
-client's library take alone (\ColdStartupMs\,ms, \ColdStartupIqrMs). It reaches the recorded result in \ColdSameOf{} runs. \TimingSentence
+(median of \ColdRuns{} runs). Started as a new process, a recovery takes \ColdMs\,ms, about what starting Python and loading the model
+client's library take alone (\ColdStartupMs\,ms). \TimingSentence
 
 \para{Checking the engine.} A generator draws random tasks whose steps read and write each other's
 keys, pay and email; faults; re-plans that reword, reorder, add and drop steps; and outside
@@ -529,8 +528,8 @@ patch moved could read a later write of its own run; the randomized check found 
 and the rule of \S\ref{sec:journal} is the third design.
 \emph{Recovery inherits the model's errors.} With Phase~1's samples, a full
 restart ends in a wrong state in \BorRestartNotRecovered{} of \BorRestartRows{} recoveries, all on
-\BorRestartFailedTasks: the re-sampled plan miscomputes a sum, as one clean run in forty did in
-Phase~1. No recovery is more reliable than what it re-executes.
+\BorRestartFailedTasks{}, from one re-sampled plan that miscomputes a sum, as one clean run in
+forty did in Phase~1. No recovery is more reliable than what it re-executes.
 
 \section{Related Work}
 \para{Recovery by re-execution.} Retro~\cite{retro} repairs a system after an intrusion by
@@ -550,7 +549,7 @@ assumes tools can be reset or compensated. Sherlock~\cite{sherlock} chooses whic
 and discards what followed a failed check. Atomix~\cite{atomix} and SagaLLM~\cite{sagallm} put tool
 calls in transactions that hold or compensate effects, and GoEX~\cite{goex} argues for undoable
 actions. ACRFence~\cite{acrfence} observes, as we do, that a restored agent re-issues its requests
-reworded, and replays recorded effects instead of repeating them. To our knowledge none of these
+reworded, and replays recorded effects instead of repeating them. To our knowledge none
 re-executes selectively across agents after effects have left, or recovers shared state others
 have written since. Our faults follow studies of prompt injection
 and multi-agent failure~\cite{greshake,agentdojo,mast,tamas,a2asec}, and fact-level tracking
@@ -574,7 +573,7 @@ only in the randomized check, on generated tasks.
 The graph says what may be wrong; a fingerprint of each unit's inputs says what can be reused
 without trusting the graph; pinning keeps a model that never repeats itself from turning one
 corrected fact into a new run; and reconciling effects keeps a re-executed step from paying or
-writing twice. With all four, recovery on held-out task instances \HeldDeltaSavingPhrase{} and reached the reference state in \HeldDeltaRecoveredOf{} recoveries, reusing a wrong
+writing twice. With all four, recovery on held-out task instances \HeldDeltaSavingPhrase{} (\HeldDeltaPropSaving{} when the fault had propagated) and reached the reference state in \HeldDeltaRecoveredOf{} recoveries, reusing a wrong
 result in \HeldDeltaKeptWrongSome. It succeeded wherever no wrong email had left before the fault was
 found (\HeldDeltaSuccess); where one had, only checking before acting helps. After the shared state
 had moved on, it lost \DriftJournalLostPhrase{} of the outside writes and said what it could not undo.
