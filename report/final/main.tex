@@ -151,9 +151,8 @@ recovered plan). Two orders then decide what a read returns. Among the recovered
 the order is the recovered plan's: a step reads what the steps before it in that plan wrote,
 wherever the faulty run had them. Against outside writers only times count: a step sees the last
 value an outside writer had stored by its time, unless the recovered run's own write stands at or
-after it. A source document edited after the run thus reads as it was. A value another actor stored
-while the run was going is seen by the steps that came after it and by no step before it, as in
-the faulty run.
+after it. A source document edited after the run thus reads as it was, and a value another actor
+stored during the run is seen only by the steps after it, as in the faulty run.
 
 \subsection{One engine, seven methods}
 \label{sec:engine}
@@ -207,9 +206,8 @@ of the work stays the new plan's, and a pinned step that has to run after all, b
 cites or a value it reads changed, runs as the new plan words it. The second condition is what
 makes pinning safe: in one development case a plan built from a fabricated fact kept the payment
 step's fields but told the executor, in its note, to hold the payment, and pinning on the step alone
-brought the note, and the missing payment, back. A pinned step keeps the previous note too, on the
-assumption that a note does not change an action whose fields are equal once the previous executor
-is seen to have done exactly that action.
+brought the note, and the missing payment, back. A pinned step keeps the previous note too: we
+assume a note cannot change an action the previous executor is seen to have done exactly.
 
 \para{Patching.} The alternative gives the planner the goal, the current facts, the list of facts
 that changed and the previous plan, and asks for a \emph{patch}: steps to replace or add, ids to
@@ -278,9 +276,9 @@ fault, a timeout at each stage, the source faults): \HeldCasesRun{} faulty runs 
 told the same fault identity, for \HeldSamples{} recorded samples of the model (Claude Haiku~5.5, reported by the provider as
 \HeldServedBy, with its default sampling); always-verify, which has no oracle, re-runs the workflow with a
 verifier after every unit. A method's number is the mean over cases of the mean over samples, on the
-cases every method finished; intervals are 95\%, resampling tasks, paired by case. \emph{Cost} is re-executed tokens over the tokens of the task's clean run. A call's model time is
-that of the request that answered it: \HeldRetriedCalls{} of the \HeldLiveCalls{} held-out
-calls were answered only after a retry, whose wait is not counted. \HeldUnusableSentence{} \HeldFinishedSentence
+cases every method finished; intervals are 95\%, resampling tasks, paired by case. \emph{Cost} is re-executed tokens over the tokens of the task's clean run\HeldCleanUnusableNote. Model time
+leaves out waits for a retry, which \HeldRetriedCalls{} of \HeldLiveCalls{} held-out requests needed.
+\HeldUnusableSentence{} \HeldFinishedSentence
 
 \subsection{Correctness and cost}
 \begin{table*}[t]

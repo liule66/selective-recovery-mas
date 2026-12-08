@@ -113,6 +113,21 @@ def saving(mean: float, lo: float, hi: float, digits: int = 2) -> str:
     return f"costs {-mean:.{digits}f} more ({-hi:.{digits}f} to {-lo:.{digits}f})"
 
 
+def unusable_sentence(stats: dict) -> str:
+    """The answers the model gave, and billed, with nothing usable (cut off at the limit, not JSON).
+    A call that met one asked once more (`LLM.complete`), and failed if the second answer was
+    unusable too. First and second answers are counted apart (`unusable_again`), so a call that met
+    two is not counted twice; an answer recorded once can be met by several calls."""
+    n, again = stats.get("unusable", 0), stats.get("unusable_again", 0)
+    if n == 0:
+        return "No answer was cut off or malformed."
+    first = n - again
+    return (f"{count(first, 'answer')} {'was' if first == 1 else 'were'} cut off or not JSON and asked for again"
+            + (f", and {count(again, 'second answer')} too, which failed "
+               + ("the call" if again == 1 else "those calls") if again else "")
+            + "; every request is counted.")
+
+
 def of(k: int, n: int) -> str:
     """'all n' when every one is, else 'k of n', so that the report never types "all" by hand."""
     return f"all {n:,}" if k == n else f"{k:,} of {n:,}"
@@ -153,6 +168,11 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}CleanOk", sum(t["clean_success"] for t in meta["tasks"]))
     m.put(f"{p}CleanUnits", num(sum(t["clean_units"] for t in meta["tasks"]) / len(meta["tasks"]), 1))
     m.put(f"{p}CleanTokens", f"{sum(t['clean_tokens'] for t in meta['tasks']) / len(meta['tasks']) / 1000:.1f}K")
+    # The cost ratios divide by a clean run's answered requests (run_phase2.answered): the text says
+    # when a clean run had a request whose answer was unusable, left out of that.
+    left = [t.get("clean_unusable", {}).get("requests", 0) for t in meta["tasks"]]
+    m.put(f"{p}CleanUnusableNote", "" if not sum(left) else
+          f" (less {count(sum(left), 'request')} cut off or not JSON)")
     m.put(f"{p}Revision", meta["code_revision"][:7])
     m.claim(f"{path.name} was recorded from a committed working tree", meta.get("working_tree_dirty") is False)
     # A task whose clean or faulty run raised is recorded in `failures` and has no rows, and a fault
@@ -167,6 +187,11 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         stopped[f["error_type"]] = stopped.get(f["error_type"], 0) + 1
     notes += [f"{count(n, 'faulty run')} stopped on {k} and {'has' if n == 1 else 'have'} no row"
               for k, n in sorted(stopped.items())]
+    unchecked: dict[str, int] = {}  # checks of a clean run that raised: not in the clean-run counts
+    for f in (f for t in meta["tasks"] for f in t.get("clean_verify_failed", [])):
+        unchecked[f["error_type"]] = unchecked.get(f["error_type"], 0) + 1
+    notes += [f"{count(n, 'check')} of a clean run stopped on {k} and {'is' if n == 1 else 'are'} not counted"
+              for k, n in sorted(unchecked.items())]
     notes += [f"{count(not_applied, 'fault')} found nothing to change"] if not_applied else []
     m.put(f"{p}FailedNote", f" ({'; '.join(notes)})" if notes else "")
     m.put(f"{p}NotFinished", int((raw.status != "ok").sum()))
@@ -187,11 +212,7 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
               + f"recoveries in the text count {'it as a failure' if one else 'them as failures'}.")
     if meta["llm_stats"].get("live_calls"):
         m.put(f"{p}RetriedCalls", f"{meta['llm_stats'].get('retried_calls', 0):,}")
-        # Answers billed with nothing usable; the call that met one asked once more (`LLM.complete`).
-        n = meta["llm_stats"].get("unusable", 0)
-        m.put(f"{p}UnusableSentence", "No answer was cut off or malformed." if n == 0 else
-              f"{count(n, 'answer')} {'was' if n == 1 else 'were'} cut off or not JSON and asked for again; "
-              "both requests count.")
+        m.put(f"{p}UnusableSentence", unusable_sentence(meta["llm_stats"]))
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
     m.put(f"{p}NoneUnauthorizedRuns", int(none.unauthorized.astype(bool).sum()))

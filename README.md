@@ -91,7 +91,9 @@ recovers one stored faulty run and prints this report.
 - **Measures.** Correct final state (programmatic checker: payments, stored values, files, required
   emails; an email that states a required value only where it denies or puts it off, or that puts
   off or doubts an outcome anywhere, does not count), unauthorized actions and wrong emails
-  remaining, units re-executed and reused, re-executed tokens over a clean run's, refunds, emails
+  remaining, units re-executed and reused, re-executed tokens over a clean run's (its answered
+  requests: a first answer cut off at the limit and asked for again is left out of the baseline,
+  not out of what a recovery pays), refunds, emails
   sent again, irreversible emails reported, model latency, journal size and tracking overhead, and
   recovery time cold and in a running process. After outside writes: outside writes lost,
   conflicts reported, misled readers named.
@@ -114,8 +116,11 @@ The script lists its steps; the randomized check takes most of the time
 (`FUZZ_SEEDS=0:25` runs a tenth of it). Each output directory corresponds to a committed one:
 `dev`, `heldout`, `drift`, `cold_bench`, `restore_bench`, `tracking_bench` and `fuzz` to
 `results/phase2_<name>`, and `deterministic` and `borrowed` to `results/phase2_dev_<name>`. The
-held-out replay must reproduce the committed live run, whose `tasks.json` also holds the live
-calls, retries and cost. Three committed directories come from earlier revisions and are cited in
+held-out replay gives the committed live run's rows, whose `tasks.json` also holds the live
+calls, retries and cost, with two exceptions: a call the spend cap stopped is a missing response
+in the replay (status `cache_miss`, not `spend_cap`), and a call that failed live on an API error
+can be answered in the replay when a later call recorded the same prompt, so a faulty run or a
+recovery that failed live can finish there. Compare the two on the cases both finished. Three committed directories come from earlier revisions and are cited in
 the report's account of what did not work: `phase2_dev_first` (the first full run, with the plan
 patch as the mechanism), `phase2_dev_wording` (a step's wording counted as data) and
 `phase2_fuzz_before` (the randomized check run on the engine as it stood before the second review,
@@ -124,8 +129,8 @@ revision ae813f3); each `tasks.json` records its revision.
 To recover one stored faulty run and read its report, build a cache that holds every response:
 
 ```bash
-cp -r results/phase1_haiku_revised/response_cache /tmp/srmas_all
-cp results/phase1_haiku_shared_state/response_cache/* results/phase2_dev/response_cache/* /tmp/srmas_all/
+cp -R results/phase1_haiku_revised/response_cache /tmp/srmas_all
+cp -R results/phase1_haiku_shared_state/response_cache/. results/phase2_dev/response_cache/. /tmp/srmas_all/
 python -m srmas.recovery results/phase2_dev/traces/TASK/FAULT.json --method delta --llm haiku --cache-only --cache-dir /tmp/srmas_all
 ```
 
@@ -136,7 +141,9 @@ ANTHROPIC_API_KEY=... bash experiments/run_phase2_live.sh /absolute/output/dir
 ```
 
 `CAP_USD` (default 4) stops each step's model calls at that many dollars at list prices; a recovery
-cut off by the cap is recorded as such. `LLM=mock` runs the same steps offline. Import a run with
+cut off by the cap is recorded as such. A run exits with status 1 when a task, a faulty run or a
+check of a clean run raised (the cap, a missing response, an API error): these have no row, and
+`tasks.json` lists each with its error. A recovery that raised has a row with its status. `LLM=mock` runs the same steps offline. Import a run with
 `python experiments/import_phase2_results.py RUN_DIR results/NAME --cache CACHE_DIR`,
 then regenerate the report's numbers:
 
