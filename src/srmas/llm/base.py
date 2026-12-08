@@ -58,7 +58,8 @@ class LLMStats:
     live_input_tokens: int = 0
     live_output_tokens: int = 0
     refusals: int = 0
-    unusable: int = 0  # live calls answered and billed with nothing usable (cut off, not JSON); they raised
+    unusable: int = 0  # live calls answered and billed with nothing usable (cut off, not JSON)
+    asked_again: int = 0  # calls whose first answer was unusable, so they were asked once more
     retried_calls: int = 0  # live calls answered only after a retry; their waits are not model time
     retries: int = 0
     served_by: dict[str, int] = field(default_factory=dict)  # model reported by the endpoint -> live calls
@@ -78,11 +79,13 @@ class SpendCapReached(RuntimeError):
 
 class UnusableResponse(RuntimeError):
     """A model call that was answered, and billed, with nothing usable: cut off at the token limit,
-    or text that is not JSON. Its tokens count toward spend and the cap before it is raised."""
+    or text that is not JSON. Its tokens count toward spend and the cap before it is raised, and
+    `complete` asks once more before passing it on."""
 
-    def __init__(self, message: str, input_tokens: int, output_tokens: int):
+    def __init__(self, message: str, input_tokens: int, output_tokens: int, model_s: float | None = None):
         super().__init__(message)
         self.input_tokens, self.output_tokens = input_tokens, output_tokens
+        self.model_s = model_s  # the answering request's own duration, when the client knows it
 
 
 class LLM:
@@ -125,12 +128,29 @@ class LLM:
 
     def complete(self, system: str, user: str, schema: dict[str, Any],
                  oracle: Oracle | None = None, use_cache: bool = True) -> LLMResult:
+        try:
+            return self._complete(system, user, schema, oracle, use_cache, again=False)
+        except UnusableResponse as first:
+            # An answer cut off at the token limit, or not JSON, is asked for once more, as a client
+            # would. The second request has a key of its own, so every method that met the same
+            # unusable answer gets the same second one and the run replays. The result carries both
+            # requests' tokens and model time; a second unusable answer is passed on.
+            with self.stats.lock:
+                self.stats.asked_again += 1
+            result = self._complete(system, user, schema, oracle, use_cache, again=True)
+            result.input_tokens += first.input_tokens
+            result.output_tokens += first.output_tokens
+            result.model_s += first.model_s or 0.0
+            return result
+
+    def _complete(self, system: str, user: str, schema: dict[str, Any], oracle: Oracle | None,
+                  use_cache: bool, again: bool) -> LLMResult:
         started = time.perf_counter()
         salt = getattr(self._local, "salt", None)
         borrowed = self.sample_dirs.get(salt) if salt else None
         key = hashlib.sha256(
-            json.dumps([self.name, system, user, schema] + ([salt] if salt and not borrowed else []),
-                       sort_keys=True).encode()
+            json.dumps([self.name, system, user, schema] + ([salt] if salt and not borrowed else [])
+                       + (["asked again"] if again else []), sort_keys=True).encode()
         ).hexdigest()
         path = self.cache_dir / f"{key}.json" if self.cache_dir and use_cache else None
         if borrowed is not None:
@@ -153,7 +173,8 @@ class LLM:
                 self.stats.cache_hits += 1
                 self.stats.untimed_hits += "elapsed_s" not in rec
             if "unusable" in rec:  # the sample's answer was unusable when it was recorded
-                raise UnusableResponse(rec["unusable"], rec["input_tokens"], rec["output_tokens"])
+                raise UnusableResponse(rec["unusable"], rec["input_tokens"], rec["output_tokens"],
+                                       rec.get("elapsed_s"))
             return LLMResult(rec["data"], rec["input_tokens"], rec["output_tokens"],
                              cached=True, refused=rec.get("refused", False),
                              elapsed_s=time.perf_counter() - started,
@@ -166,15 +187,18 @@ class LLM:
         try:
             result = self._call(system, user, schema, oracle)
         except UnusableResponse as exc:
+            wall = time.perf_counter() - started
+            if exc.model_s is None:
+                exc.model_s = wall
             with self.stats.lock:
                 self.stats.live_calls += 1
                 self.stats.unusable += 1
                 self.stats.live_input_tokens += exc.input_tokens
                 self.stats.live_output_tokens += exc.output_tokens
-            if path is not None:  # recorded too, so a replay meets the same answer
+            if path is not None:  # recorded too, with its latency, so a replay meets the same answer
                 self._record(path, {"unusable": str(exc), "input_tokens": exc.input_tokens,
                                     "output_tokens": exc.output_tokens,
-                                    "wall_s": round(time.perf_counter() - started, 4)})
+                                    "elapsed_s": round(exc.model_s, 4), "wall_s": round(wall, 4)})
             raise
         result.elapsed_s = time.perf_counter() - started
         result.model_s = result.attempt_s if result.attempt_s is not None else result.elapsed_s

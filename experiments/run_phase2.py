@@ -44,10 +44,10 @@ from srmas.trace.deps import GRANULARITIES, bookkeeping  # noqa: E402
 from srmas.workflow.runner import RunResult, run_workflow  # noqa: E402
 
 DEFAULT_METHODS = "restart,suffix,message,fact,memo,delta,patch"
-# List prices in USD per million input / output tokens, for the spend cap (--cap-usd).
-# Claude Haiku 5.5, prompts up to 100K tokens, as published 2026-11.
-PRICES = {"haiku": (0.10, 0.50)}
-PRICE_IN, PRICE_OUT = PRICES["haiku"]  # the price-weighted cost column uses these for every model
+# List prices in USD per million input / output tokens, for the spend cap (--cap-usd), by the model
+# the calls are made under. Claude Haiku 5.5, prompts up to 100K tokens, as published 2026-11.
+PRICES = {"claude-haiku-5-5": (0.10, 0.50)}
+PRICE_IN, PRICE_OUT = PRICES["claude-haiku-5-5"]  # the price-weighted cost column uses these for every model
 
 
 def source_identity() -> dict[str, Any]:
@@ -164,13 +164,28 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
             "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
             "clean_model_s": sum(n.model_s for n in clean.trace.nodes.values()), "cache_misses": 0,
             "not_applied": [],  # faults that found nothing to change in this task: no faulty run, no row
+            # faulty runs that raised (the spend cap, a missing response, an error): no case, no row;
+            # the report says how many and why, and the rest of the task goes on
+            "faulty_failed": [],
             "errors": []}  # recoveries that raised: a row with status `error`, the rest of the task goes on
     if verify:  # what verification costs, and flags, when nothing is wrong
-        info["clean_verify"] = [verified(task, llm, None, None if deterministic else f"rec{k}", clean)
-                                for k in range(1 if deterministic else samples)]
+        info["clean_verify"], info["clean_verify_failed"] = [], []
+        for k in range(1 if deterministic else samples):
+            try:
+                info["clean_verify"].append(verified(task, llm, None, None if deterministic else f"rec{k}", clean))
+            except Exception as exc:  # left out of the clean-run counts, which say how many there are
+                info["clean_verify_failed"].append({"sample": k, "error_type": type(exc).__name__,
+                                                    "error": str(exc)[:300]})
     rows = []
     for spec in specs:
-        faulty = journaled(task, llm, spec)
+        try:
+            faulty = journaled(task, llm, spec)
+        except Exception as exc:
+            info["faulty_failed"].append({"fault": spec.label, "error_type": type(exc).__name__,
+                                          "error": str(exc)[:300]})
+            print(f"[{task.task_id}] {spec.label}: faulty run FAILED ({type(exc).__name__}: {str(exc)[:200]})",
+                  flush=True)
+            continue
         if not faulty.trace.origin:
             info["not_applied"].append(spec.label)
             continue
@@ -311,9 +326,9 @@ def main() -> None:
         llm.jitter = args.mock_jitter
     llm.cache_only = args.cache_only
     if args.cap_usd is not None:
-        if args.llm not in PRICES:
-            ap.error(f"--cap-usd needs known prices; they are set for: {', '.join(PRICES)}")
-        llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[args.llm]
+        if llm.name not in PRICES:
+            ap.error(f"--cap-usd needs the prices of {llm.name}; they are set for: {', '.join(PRICES)}")
+        llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[llm.name]
     borrowed = [Path(d) for d in args.resample_from.split(",") if d]
     if borrowed:
         if any(not d.is_dir() for d in borrowed):

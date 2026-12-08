@@ -67,9 +67,9 @@ def main() -> None:
     llm = make_llm(args.llm, cache_dir=Path(args.cache_dir) if args.cache_dir else out / "response_cache")
     llm.cache_only = args.cache_only
     if args.cap_usd is not None:
-        if args.llm not in PRICES:
-            ap.error(f"--cap-usd needs known prices; they are set for: {', '.join(PRICES)}")
-        llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[args.llm]
+        if llm.name not in PRICES:
+            ap.error(f"--cap-usd needs the prices of {llm.name}; they are set for: {', '.join(PRICES)}")
+        llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[llm.name]
     fault_seeds = tuple(int(s) for s in args.fault_seeds.split(","))
     specs = fault_matrix(fault_seeds) + state_matrix(fault_seeds) + (timeout_matrix(fault_seeds) if args.timeouts else [])
     overlaps = [float(x) for x in args.overlaps.split(",")]

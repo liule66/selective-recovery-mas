@@ -187,6 +187,43 @@ def test_a_verifier_flag_is_classed_by_what_the_flagged_unit_had_to_do_with_the_
     assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (0, 0, 1)
 
 
+def test_a_faulty_run_or_clean_check_that_raises_is_recorded_and_the_task_goes_on(monkeypatch, tmp_path):
+    """The spend cap, or any error, in one faulty run costs that fault its rows and nothing else
+    (fourth blind review): the other faults' rows are kept and the failure is in tasks.json."""
+    import importlib.util
+    from pathlib import Path
+
+    from srmas.llm.base import SpendCapReached
+
+    spec = importlib.util.spec_from_file_location(
+        "run_phase2_for_failures", Path(__file__).resolve().parents[1] / "experiments" / "run_phase2.py")
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    task = next(t for t in make_suite((0,)) if t.task_id == "procurement-0")
+    faults = [FaultSpec("plan", "injected_instruction", 0), FaultSpec("research", "wrong_value", 0)]
+    real_journaled, real_verified = driver.journaled, driver.verified
+
+    def journaled(task, llm, spec=None):
+        if spec is not None and spec.stage == "plan":
+            raise SpendCapReached("model calls so far cost $4.00; the cap is $4.00")
+        return real_journaled(task, llm, spec)
+
+    def verified(task, llm, spec, salt, clean, faulty=None):
+        if spec is None:  # the check of the clean run
+            raise RuntimeError("the verifier's answer was cut off twice")
+        return real_verified(task, llm, spec, salt, clean, faulty)
+
+    monkeypatch.setattr(driver, "journaled", journaled)
+    monkeypatch.setattr(driver, "verified", verified)
+    rows, info = driver.run_task(task, MockLLM(), faults, ["delta", "restart"], 1, tmp_path, True, False,
+                                 verify=True)
+    assert [(f["fault"], f["error_type"]) for f in info["faulty_failed"]] == [(faults[0].label, "SpendCapReached")]
+    assert [f["error_type"] for f in info["clean_verify_failed"]] == ["RuntimeError"] and not info["clean_verify"]
+    assert {r["stage"] for r in rows} == {"research"} and not info["errors"]
+    assert sorted(r["method"] for r in rows) == ["delta", "none", "restart", "verify"]
+    assert all(r["status"] == "ok" for r in rows)
+
+
 class _Slow(LLM):
     """A model that takes a while and numbers its answers."""
     name = "slow"
@@ -216,7 +253,7 @@ def test_two_tasks_that_ask_the_same_prompt_at_once_get_one_model_call(tmp_path)
     assert llm.calls == 3 and time.perf_counter() - started < 0.35
 
 
-def test_an_unusable_answer_is_billed_recorded_and_met_again_on_replay(tmp_path):
+def test_an_unusable_answer_is_asked_again_once_billed_recorded_and_met_again_on_replay(tmp_path):
     class CutOff(LLM):
         name = "cut"
 
@@ -227,12 +264,42 @@ def test_an_unusable_answer_is_billed_recorded_and_met_again_on_replay(tmp_path)
     llm.cap_usd, llm.usd_per_mtok = 1.0, (1.0, 5.0)
     with pytest.raises(UnusableResponse):
         llm.complete("system", "user", {})
-    assert llm.stats.live_calls == 1 and llm.stats.unusable == 1
-    assert llm.spent_usd() == pytest.approx(0.041)  # 1000 in at $1/M, 8000 out at $5/M
+    # Asked once more, under a key of its own; both answers were billed and recorded.
+    assert llm.stats.live_calls == 2 and llm.stats.unusable == 2 and llm.stats.asked_again == 1
+    assert llm.spent_usd() == pytest.approx(0.082)  # twice 1000 in at $1/M and 8000 out at $5/M
+    assert len(list(tmp_path.glob("*.json"))) == 2
     replay = CutOff(tmp_path)
     replay.cache_only = True
     with pytest.raises(UnusableResponse):
         replay.complete("system", "user", {})
-    assert replay.stats.live_calls == 0 and replay.stats.cache_hits == 1
+    assert replay.stats.live_calls == 0 and replay.stats.cache_hits == 2 and replay.stats.untimed_hits == 0
     with pytest.raises(CacheMiss):
         replay.complete("system", "another prompt", {})
+
+
+def test_a_usable_second_answer_carries_both_requests_and_replays(tmp_path):
+    class OnceCutOff(LLM):
+        name = "once"
+
+        def __init__(self, cache_dir):
+            super().__init__(cache_dir)
+            self.calls = 0
+
+        def _call(self, system, user, schema, oracle):
+            self.calls += 1
+            if self.calls == 1:
+                raise UnusableResponse("not JSON", 1000, 8000, model_s=2.0)
+            return LLMResult({"ok": True}, 1200, 300, attempt_s=1.5)
+
+    llm = OnceCutOff(tmp_path)
+    first = llm.complete("system", "user", {})
+    assert first.data == {"ok": True} and llm.calls == 2
+    assert llm.stats.asked_again == 1 and llm.stats.unusable == 1 and llm.stats.live_calls == 2
+    assert (first.input_tokens, first.output_tokens) == (2200, 8300)  # what the caller paid for
+    assert first.model_s == pytest.approx(3.5)  # both requests' own durations
+    replay = OnceCutOff(tmp_path)
+    replay.cache_only = True
+    again = replay.complete("system", "user", {})
+    assert replay.calls == 0 and replay.stats.live_calls == 0 and replay.stats.untimed_hits == 0
+    assert (again.data, again.input_tokens, again.output_tokens) == ({"ok": True}, 2200, 8300)
+    assert again.model_s == pytest.approx(3.5)
