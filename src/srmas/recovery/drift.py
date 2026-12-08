@@ -25,7 +25,7 @@ from typing import Any
 
 from ..env.journal import JournaledEnvironment, is_external
 from ..llm.base import LLM
-from ..tasks.base import Task, _kv_match, check
+from ..tasks.base import Task, _contains, _kv_match, check
 from ..workflow.runner import RunResult, run_workflow
 from .engine import Recovery
 
@@ -64,6 +64,7 @@ def apply_drift(env: JournaledEnvironment, task: Task, drift: Drift, seed: int =
             env.call("ext:reporting", "kv_set", derived[3:], content=f"reported {seen}")
             truth["derived"].append((derived, f"reported {seen}"))
         n = len(env.read("ext:reporting", "ledger").splitlines())
+        truth["ledger_read"] = sorted(t.txn_id for t in env.net_payments())
         env.call("ext:reporting", "kv_set", "reports/payments", content=f"{n} payments")
         truth["derived"].append(("kv:reports/payments", f"{n} payments"))
     n_overlap = min(len(keys), math.ceil(drift.overlap * len(keys))) if drift.overlap > 0 else 0
@@ -122,7 +123,8 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
     run stored a wrong value in it. Such a key is a true conflict when the outside value differs
     from the right one, and a reader of such a key read a wrong value. The reference says nothing
     about keys the task does not ask for (a model sometimes writes a note of its own), so reports
-    on those are counted apart, as neither right nor spurious."""
+    on those are counted apart, as neither right nor spurious. The reader of the ledger was misled
+    when the ledger it read held a payment of the workflow that the task does not ask for."""
     kv = task.expected.kv
     known = {f"kv:{k}" for k in kv}
     wrong = {f"kv:{k}" for k, v in kv.items() if not _kv_match(faulty.env.kv.get(k), v)}
@@ -131,6 +133,17 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
     all_conflicts = {c.resource for c in env.conflicts if c.outcome == "conflict"} if rec else set()
     all_taint = {t["resource"] for t in rec.taint if t["resource"] != "ledger"} if rec else set()
     reported_conflicts, reported_taint = all_conflicts & known, all_taint & known
+    owed = [tuple(p) for p in task.expected.payments]
+    wrong_paid = set()  # payments of the faulty run that the task does not ask for
+    for t in faulty.env.net_payments():
+        hit = next((p for p in owed if p[0] == t.account.strip() and abs(p[1] - t.amount) < 0.011
+                    and (len(p) < 3 or _contains(t.memo, p[2]))), None)
+        if hit is not None:
+            owed.remove(hit)
+        elif not is_external(t.step):
+            wrong_paid.add(t.txn_id)
+    ledger_true = bool(wrong_paid & set(truth.get("ledger_read") or []))
+    ledger_reported = bool(rec) and any(t["resource"] == "ledger" for t in rec.taint)
     overlap = {o["resource"]: o["value"] for o in truth["overlap"]}
     chk = task_check(task, env)
     kv_wrong = {f"kv:{k}" for k, v in kv.items() if not _kv_match(env.kv.get(k), v)}
@@ -151,6 +164,10 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
         "taint_missed": len(true_taint - reported_taint),
         "taint_spurious": len(reported_taint - true_taint),
         "reports_outside_reference": len(all_conflicts - known) + len(all_taint - known),
+        "ledger_taint_true": int(ledger_true),
+        "ledger_taint_reported": int(ledger_reported),
+        "ledger_taint_missed": int(ledger_true and not ledger_reported),
+        "ledger_taint_spurious": int(ledger_reported and not ledger_true),
         # The workflow's own outcome. A key that holds an outside actor's value differs from the
         # task's reference by that actor's choice, not through recovery.
         "payments_ok": not (chk["missing_payments"] or chk["extra_payments"] or chk.get("memo_wrong")),

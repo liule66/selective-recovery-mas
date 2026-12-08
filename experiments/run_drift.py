@@ -99,6 +99,7 @@ def main() -> None:
     counts = ["outside_writes", "independent_lost", "source_edit_lost", "overlap_writes", "overlap_overwritten",
               "conflicts_true", "conflicts_reported", "conflicts_missed", "conflicts_spurious",
               "taint_true", "taint_reported", "taint_missed", "taint_spurious", "reports_outside_reference",
+              "ledger_taint_true", "ledger_taint_reported", "ledger_taint_missed", "ledger_taint_spurious",
               "kv_wrong_own", "emails_missing"]
     table = df.groupby(["overlap", "strategy"])[counts].sum()
     table.insert(0, "runs", df.groupby(["overlap", "strategy"]).size())
