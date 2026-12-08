@@ -385,8 +385,7 @@ and timeout faults it misses \HeldMatrixVerifyMissed, \HeldStoredVerifyMissed{} 
 in the reference state in \HeldSourceVerifyRecovered{} of cases, \HeldSourceVerifyAgainstNone: the researcher reports the document faithfully, and a regenerated
 output reads the same document; on every other fault it ends there in
 \HeldNonSourceVerifyRecovered. Told the faulty document and its correct text, delta recovery
-recovers \HeldSourceDeltaRecovered. Detection and recovery are thus separate results here: every
-recovery method is given the fault, and only always-verify's row includes finding it.
+recovers \HeldSourceDeltaRecovered.
 
 \subsection{After the environment has moved on}
 \label{sec:evaldrift}
@@ -534,8 +533,7 @@ re-executed function is a model, so redoing does not repeat history. Durable-exe
 replay exact by requiring deterministic orchestration code and recording the result of everything
 else~\cite{durable}, which recovers from a crash but not from a recorded result that is wrong.
 
-\para{Agents.} Agent frameworks checkpoint a workflow and resume from a chosen checkpoint,
-re-executing the nodes after it~\cite{langgraph}; that is our suffix replay. REVISE~\cite{revise}
+\para{Agents.} REVISE~\cite{revise}
 recomputes only the region of a workflow that a user's revision reaches, while tool effects are
 still staged. Dependency-guided rollback repair~\cite{dgrr} repairs one agent's faulty memories and
 assumes tools can be reset or compensated. Sherlock~\cite{sherlock} chooses which nodes to verify
@@ -554,7 +552,7 @@ was measured. Every recovery method is told the faulty unit; finding it is left 
 baseline, whose verdicts are one recorded sample. A faulty run is recorded once, so the samples
 vary the recovery and not the fault, and a run has one fault. Whether two emails say the same thing, and whether one meets the reference, are rules over their
 data and word lists: a deferral in other words escapes both, and the checker fails a correct email
-that mentions a hold of something else or denies a problem next to a required value. A
+that denies a problem next to a required value or mentions a hold of something else\HeldRuleNote. A
 payment has no key for the obligation it meets: a settlement is known by account, amount and
 memo, so an identical payment made for another reason passes for one, and one under another memo
 is paid again. Outside actors are scripted: the misled

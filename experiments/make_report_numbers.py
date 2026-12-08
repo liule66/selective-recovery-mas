@@ -275,6 +275,42 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
                 m.put(f"{p}{NAMES[key]}{cname}Recovered", pct(tab.loc[key, "recovered"]))
                 m.put(f"{p}{NAMES[key]}{cname}Unauthorized", pct(tab.loc[key, "unauthorized"]))
 
+    # The checker's email-wide rule, audited by experiments/audit_email_rule.py: the emails it alone
+    # failed, read and labelled by hand, and what the correct ones among them change.
+    audit = path / "email_rule_audit.json"
+    if audit.exists():
+        a = json.loads(audit.read_text(encoding="utf-8"))
+        m.claim(f"{path.name}: every email the email-wide rule alone failed was read and labelled", a["unlabelled"] == 0)
+        m.claim(f"{path.name}: the checker's verdicts recomputed from the stored emails are the recorded ones",
+                a["rows_disagreeing"] == 0 and not a["rows_unstored"])
+        rows = pd.read_csv(path / "email_rule_rows.csv", low_memory=False)
+        both = df.merge(rows[CASE + ["method", "sample", "recovered_fixed", "bad_emails_fixed"]],
+                        on=CASE + ["method", "sample"], how="left")
+        m.claim(f"{path.name}: every row of the tables was audited", both.recovered_fixed.notna().all())
+        before = method_table(both).recovered
+        after = method_table(both.assign(recovered=both.recovered_fixed.astype(bool))).recovered
+        shift = 100 * float((after - before).abs().max())
+        lone = both[both.method == "none"]
+        cleared = int(((lone.bad_emails > 0) & (lone.bad_emails_fixed == 0)).sum())
+        k, s = len(a["decided"]), a["settled"]
+        m.put(f"{p}RuleEmails", k)
+        m.put(f"{p}RuleSettled", s)
+        m.put(f"{p}RuleShift", num(shift, 1))
+        m.put(f"{p}RuleCleared", cleared)
+        where = "held-out" if p == "Held" else "development"
+        if k == 0:
+            note = f"no {where} email failed only for a sentence that puts off or doubts an outcome"
+        elif s == 0:
+            note = (f"none of the {count(k, f'{where} email')} it failed only for a sentence that puts off or doubts "
+                    "an outcome is correct when read")
+        else:
+            note = (f"{s:,} of the {count(k, f'{where} email')} it failed only for a sentence that puts off or doubts "
+                    f"an outcome {'is' if s == 1 else 'are'} correct when read; counted as met, "
+                    f"{'it moves' if s == 1 else 'they move'} a method's correct share by at most {num(shift, 1)} points"
+                    + (f" and {'leaves' if s == 1 else 'leave'} {count(cleared, 'faulty run')} with no wrong email"
+                       if cleared else ""))
+        m.put(f"{p}RuleNote", f" ({note})")
+
     cases = per_case(df.assign(recovered=df.recovered.astype(float)),
                      ["recovered", "cost", "cost_price", "refunds", "emails_sent", "emails_again", "model_s"])
     labels = (("cost", "Cost"), ("cost_price", "Price"), ("refunds", "Refunds"), ("emails_sent", "Emails"),
