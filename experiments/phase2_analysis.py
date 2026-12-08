@@ -39,7 +39,7 @@ CASE = ["task_id", "stage", "ftype", "fault_seed"]
 ORDER = ["none", "verify", "restart", "suffix", "stage", "message", "fact", "fact-unit", "memo", "delta", "patch",
          "patch-unchecked", "delta-naive", "restart+reconcile", "message+reconcile", "fact+reconcile"]
 RATES = ["recovered", "state_ok", "success", "unauthorized"]
-MEANS = ["cost", "cost_price", "rerun_units", "rerun_stages", "refunds", "emails_sent", "emails_again",
+MEANS = ["cost", "cost_price", "rerun_units", "rerun_stages", "reused_units", "refunds", "emails_sent", "emails_again",
          "reused_wrong", "bad_emails", "bad_emails_new", "bad_emails_unreported", "model_s", "diverged_units"]
 # Budgets in clean-run tokens. A full restart costs about one clean run, a little more or less
 # from run to run, so no budget is put at 1: which side of it a restart fell on would be chance.

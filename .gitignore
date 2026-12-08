@@ -43,3 +43,6 @@ report/**/*.fdb_latexmk
 !results/phase1_haiku_repeat*/response_cache/
 !results/phase1_haiku_shared_state/traces/
 !results/phase1_haiku_shared_state/response_cache/
+# Phase 2: the traces (recoveries gzipped) and the responses that replay each live run offline
+!results/phase2_*/traces/
+!results/phase2_*/response_cache/

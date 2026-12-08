@@ -7,7 +7,7 @@ changes no measured value. It
 
   - copies `recovery.csv`, `tasks.json`, `analysis.txt`, `method_table.csv`, `drift.csv`,
     `summary.txt`, `restore_bench.csv`, `tracking_bench.csv`, `bench.json`, `summary.json` (the
-    randomized check) and `workload/` as they are;
+    randomized check), `cold_bench.json` and `workload/` as they are;
   - copies `traces/` with each `recoveries.jsonl` gzipped (one line per recovery: the units
     re-executed and why, the plan patch, refunds, emails that cannot be withdrawn, conflicts);
   - with `--cache`, copies the responses the run recorded that the repository does not already
@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAIN = ("recovery.csv", "tasks.json", "analysis.txt", "method_table.csv", "drift.csv", "summary.txt",
-         "restore_bench.csv", "tracking_bench.csv", "bench.json", "summary.json")
+         "restore_bench.csv", "tracking_bench.csv", "bench.json", "summary.json", "cold_bench.json")
 
 
 def main() -> None:
@@ -52,7 +52,9 @@ def main() -> None:
         out = dest / "traces" / path.relative_to(run / "traces")
         out.parent.mkdir(parents=True, exist_ok=True)
         if path.name == "recoveries.jsonl":
-            with path.open("rb") as src, gzip.open(str(out) + ".gz", "wb", mtime=0) as dst:
+            # No name and no time in the gzip header, so importing twice gives the same bytes.
+            with path.open("rb") as src, open(str(out) + ".gz", "wb") as raw, \
+                    gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as dst:
                 shutil.copyfileobj(src, dst)
         else:
             shutil.copy(path, out)

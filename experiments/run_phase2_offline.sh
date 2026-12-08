@@ -21,7 +21,7 @@
 #   dev             the development run: every method and always-verify, three samples
 #   drift           recovery after outside actors have written: snapshot against write log
 #   heldout         the held-out run (task seeds 2-3)
-# A step whose responses are not there is skipped and named.
+# A step whose responses are not there is named and fails the run.
 #
 # The first two steps leave out the methods that pin a plan or patch it: they issue prompts
 # Phase 1 never did, and a method that cannot finish a case takes the case out of every table.
@@ -72,14 +72,16 @@ if [ -d "$DEV_CACHE" ]; then
         --method delta --timeouts --out "$OUT/drift"
     analyse+=(dev)
 else
-    echo "=== dev, drift: skipped, no responses at $DEV_CACHE ==="
+    echo "*** dev, cold_bench, drift FAILED: no responses at $DEV_CACHE"
+    failed=1
 fi
 if [ -d "$HELD_CACHE" ]; then
     step heldout python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$HELD_CACHE" \
         --task-seeds 2,3 $FAULTS --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/heldout"
     analyse+=(heldout)
 else
-    echo "=== heldout: skipped, no responses at $HELD_CACHE ==="
+    echo "*** heldout FAILED: no responses at $HELD_CACHE"
+    failed=1
 fi
 step fuzz python experiments/fuzz_recovery.py --seeds "${FUZZ_SEEDS:-0:250}" --out "$OUT/fuzz"
 for d in "${analyse[@]}"; do

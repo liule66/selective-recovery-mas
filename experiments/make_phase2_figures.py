@@ -125,7 +125,7 @@ def fig_methods(recovery: Path, out: Path) -> None:
 
 def fig_restore(bench: Path, out: Path) -> None:
     b = pd.read_csv(bench / "restore_bench.csv")
-    fig, ax = plt.subplots(figsize=(3.35, 2.0))
+    fig, ax = plt.subplots(figsize=(3.35, 1.7))
     series = [("snapshot_restore_s", "Snapshot: restore", ORANGE), ("snapshot_s", "Snapshot: take before each run", BLUE),
               ("log_restore_s", "Write log: restore", AQUA)]
     for col, label, color in series:

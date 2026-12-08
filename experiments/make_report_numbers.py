@@ -91,6 +91,29 @@ def interval(mean: float, lo: float, hi: float, digits: int = 2) -> str:
     return f"{signed(mean, digits)} ({signed(lo, digits)} to {signed(hi, digits)})"
 
 
+def saving(mean: float, lo: float, hi: float, digits: int = 2) -> str:
+    """What one method saves against another (the other's value minus its own), as a phrase that
+    stays true when the saving is negative."""
+    if mean >= 0:
+        return f"saves {mean:.{digits}f} ({lo:.{digits}f} to {hi:.{digits}f})"
+    return f"costs {-mean:.{digits}f} more ({-hi:.{digits}f} to {-lo:.{digits}f})"
+
+
+def of(k: int, n: int) -> str:
+    """'all n' when every one is, else 'k of n', so that the report never types "all" by hand."""
+    return f"all {n:,}" if k == n else f"{k:,} of {n:,}"
+
+
+def some(k: int, noun: str = "") -> str:
+    """'none' or the count, for a sentence that would otherwise say "none" by hand."""
+    return ("none" if k == 0 else f"{k:,}") + (f" {noun}" if noun else "")
+
+
+def sample_range(lo: str, hi: str) -> str:
+    """The range of a per-sample mean, as a phrase that reads right when the samples agree."""
+    return f"{lo} in every sample" if lo == hi else f"{lo} to {hi} across samples"
+
+
 def used_macros(tex: str) -> set[str]:
     """Capitalised commands a LaTeX source uses and does not define itself."""
     tex = re.sub(r"(?<!\\)%.*", "", tex)
@@ -118,6 +141,21 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}CleanTokens", f"{sum(t['clean_tokens'] for t in meta['tasks']) / len(meta['tasks']) / 1000:.1f}K")
     m.put(f"{p}Revision", meta["code_revision"][:7])
     m.put(f"{p}NotFinished", int((raw.status != "ok").sum()))
+    # A recovery that did not finish (it raised, a response was missing, the spend cap) is recorded,
+    # not dropped: its case leaves every row of the tables, and in the counts of correct recoveries
+    # the text gives it counts against its method.
+    unfinished = raw[raw.status != "ok"]
+    if unfinished.empty:
+        m.put(f"{p}FinishedSentence", "Every recovery finished.")
+    else:
+        by_method = ", ".join(f"{n:,} by {k}" for k, n in unfinished.method.value_counts().sort_index().items())
+        m.put(f"{p}FinishedSentence",
+              f"{len(unfinished):,} recoveries did not finish ({by_method}: "
+              + ", ".join(f"{n:,} {k.replace('_', ' ')}" for k, n in unfinished.status.value_counts().items())
+              + f"); their {len(left_out):,} cases are left out of every row, and the counts of correct "
+              "recoveries in the text count them as failures.")
+    if meta["llm_stats"].get("live_calls"):
+        m.put(f"{p}RetriedCalls", f"{meta['llm_stats'].get('retried_calls', 0):,}")
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
     m.put(f"{p}NoneUnauthorizedRuns", int(none.unauthorized.astype(bool).sum()))
@@ -139,6 +177,16 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             r, mine = table.loc[key], rows[rows.method == key]
             q = f"{p}{label}{name}"
             m.put(f"{q}Recovered", pct(r.recovered))
+            if not label:  # over every recovery the method was asked for, finished or not
+                asked = raw[raw.method == key]
+                good = asked.status.eq("ok") & asked.recovered.fillna(False).astype(bool)
+                m.put(f"{q}RecoveredOf", of(int(good.sum()), len(asked)))
+                m.put(f"{q}UnauthorizedRows", f"{int(mine.unauthorized.astype(bool).sum()):,}")
+                m.put(f"{q}Reused", num(mine.reused_units.mean(), 1))
+                by_sample = mine.groupby("sample")[["recovered", "cost"]].mean()  # each case once per sample
+                m.put(f"{q}CostSpread", sample_range(num(by_sample.cost.min()), num(by_sample.cost.max())))
+                m.put(f"{q}RecoveredSpread", sample_range(pct(by_sample.recovered.astype(float).min()),
+                                                    pct(by_sample.recovered.astype(float).max())))
             m.put(f"{q}Success", pct(r.success))
             m.put(f"{q}NotRecovered", int(mine.bad.sum()))
             m.put(f"{q}Rows", f"{len(mine):,}")
@@ -162,6 +210,13 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             m.put(f"{q}WrongEmailsUnreported", int(mine.bad_emails_unreported.sum()))
             m.put(f"{q}WrongEmailsNew", int(mine.bad_emails_new.sum()))
             m.put(f"{q}UnauthorizedPaymentsLeft", int((mine.unauthorized_payments > 0).sum()))
+            m.put(f"{q}UnauthorizedPaymentsSome", some(int((mine.unauthorized_payments > 0).sum())))
+            m.put(f"{q}KeptWrongSome", some(int(mine.kept.sum())))
+            # Of the faulty runs that had sent a wrong email, those in which the method left one
+            # standing without listing it in its report, in any sample.
+            wrong_runs = set(map(tuple, none[none.bad_emails > 0][CASE].values))
+            silent = set(map(tuple, mine[mine.bad_emails_unreported > 0][CASE].values))
+            m.put(f"{q}UnreportedRuns", some(len(silent & wrong_runs)) + " of them")
 
     cases = per_case(df.assign(recovered=df.recovered.astype(float)),
                      ["recovered", "cost", "cost_price", "refunds", "emails_sent", "emails_again", "model_s"])
@@ -171,6 +226,9 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         if {a, b} <= set(cases.method):
             for value, label in labels:
                 m.put(f"{p}{NAMES[a]}Vs{NAMES[b]}{label}", interval(*bootstrap(cases, value, a, b)))
+    for other in ("restart", "memo", "suffix"):
+        if {"delta", other} <= set(cases.method):
+            m.put(f"{p}DeltaVs{NAMES[other]}Saving", saving(*bootstrap(cases, "cost", other, "delta")))
     if {"delta", "restart"} <= set(cases.method):
         wide = cases.pivot_table(index=CASE, columns="method", values="cost")
         m.put(f"{p}DeltaCheaperThanRestartCases", int((wide.delta < wide.restart).sum()))
@@ -346,6 +404,21 @@ def main() -> None:
             m.put(f"Drift{name}Conflicts", int(r.conflicts_reported))
             m.put(f"Drift{name}Taint", int(r.taint_reported + r.ledger_taint_reported))
             m.put(f"Drift{name}Spurious", int(r.conflicts_spurious + r.taint_spurious + r.ledger_taint_spurious))
+            n_spurious = int(r.conflicts_spurious + r.taint_spurious + r.ledger_taint_spurious)
+            m.put(f"Drift{name}SpuriousReports", "no spurious report" if n_spurious == 0 else
+                  f"{n_spurious:,} spurious report" + ("s" if n_spurious > 1 else ""))
+            # true ones reported: what the table shows (the spurious ones are given apart)
+            m.put(f"Drift{name}ConflictsFound", int(r.conflicts_true - r.conflicts_missed))
+            m.put(f"Drift{name}TaintFound", int(r.taint_true - r.taint_missed
+                                                + r.ledger_taint_true - r.ledger_taint_missed))
+        j = by.loc["journal"]
+        m.put("DriftConflictsFoundOf", of(int(j.conflicts_true - j.conflicts_missed), int(j.conflicts_true)))
+        m.put("DriftTaintFoundOf", of(int(j.taint_true - j.taint_missed + j.ledger_taint_true - j.ledger_taint_missed),
+                                      int(j.taint_true + j.ledger_taint_true)))
+        unrelated = int(j.outside_writes - j.overlap_writes)
+        snap = by.loc["snapshot"]
+        m.put("DriftSnapshotLostOf", of(int(snap.independent_lost + snap.source_edit_lost), unrelated))
+        m.put("DriftJournalLostPhrase", some(int(j.independent_lost + j.source_edit_lost)))
         m.put("DriftConflicts", int(by.loc["journal", "conflicts_true"]))
         m.put("DriftTaint", int(by.loc["journal", "taint_true"] + by.loc["journal", "ledger_taint_true"]))
         m.put("DriftLedgerTaint", int(by.loc["journal", "ledger_taint_true"]))
@@ -357,6 +430,7 @@ def main() -> None:
         m.put("DriftMethod", json.loads((drift / "tasks.json").read_text())["config"]["method"])
         ok = d.assign(ok=d.payments_ok & d.files_ok & (d.kv_wrong_own == 0) & (d.emails_missing == 0))
         m.put("DriftWorkflowOk", f"{int(ok.ok.sum()):,}")
+        m.put("DriftWorkflowOkOf", of(int(ok.ok.sum()), len(d)))
         m.put("DriftRecoveries", f"{len(d):,}")
     bench = root / "phase2_restore_bench"
     if (bench / "restore_bench.csv").exists():
@@ -397,11 +471,16 @@ def main() -> None:
         m.put(f"{prefix}Recoveries", f"{sum(v['recoveries'] for v in modes.values()):,}")
         m.put(f"{prefix}Differing", f"{sum(v['differing'] for v in modes.values()):,}")
         m.put(f"{prefix}DifferingDone", f"{sum(v['differing_in_what_was_done'] for v in modes.values()):,}")
+        m.put(f"{prefix}DifferingSome", some(sum(v["differing"] for v in modes.values())))
         m.put(f"{prefix}Tasks", s["seeds"][1] - s["seeds"][0])
         for mode in ("plain", "after", "during"):
             if mode in modes:
                 m.put(f"{prefix}{mode.title()}Recoveries", f"{modes[mode]['recoveries']:,}")
                 m.put(f"{prefix}{mode.title()}Differing", f"{modes[mode]['differing']:,}")
+        if "during" in modes:  # faulty runs with no fault-free counterpart are left out, so say how many
+            during = modes["during"]
+            m.put(f"{prefix}DuringSkipped", f"{during['skipped']:,}")
+            m.put(f"{prefix}DuringFaulty", f"{during['skipped'] + sum(during['cases'].values()):,}")
         m.put(f"{prefix}Revision", s["checked"]["code_revision"][:7])
 
     Path(args.out).write_text(m.render(), encoding="utf-8")
