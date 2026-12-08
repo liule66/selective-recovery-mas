@@ -45,6 +45,7 @@ step() {  # name, then the command
     echo "=== $name ==="
     "$@" || { echo "*** $name FAILED"; failed=1; }
 }
+quietly() { "$@" > /dev/null; }  # the analysis prints its tables; the step lines stay in the log
 
 mkdir -p "$OUT"
 # The stored-value faults were recorded in their own cache; the matrix and they replay together.
@@ -89,7 +90,7 @@ else
 fi
 step fuzz python experiments/fuzz_recovery.py --seeds "${FUZZ_SEEDS:-0:250}" --out "$OUT/fuzz"
 for d in "${analyse[@]}"; do
-    step "analysis:$d" python experiments/phase2_analysis.py "$OUT/$d" > /dev/null
+    step "analysis:$d" quietly python experiments/phase2_analysis.py "$OUT/$d"
 done
 rm -rf "$OUT/dev_cache" "$OUT/held_cache"
 echo "=== finished, failed=$failed ==="

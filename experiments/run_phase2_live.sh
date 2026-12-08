@@ -34,6 +34,7 @@ step() {  # name, then the command
     echo "=== $name ==="
     "$@" || { echo "*** $name FAILED"; failed=1; }
 }
+quietly() { "$@" > /dev/null; }  # the analysis prints its tables; the step lines stay in the log
 
 mkdir -p "$OUT"
 if [ "$LLM" = haiku ] && [ ! -d "$OUT/dev_cache" ]; then
@@ -48,7 +49,7 @@ step drift python experiments/run_drift.py --llm "$LLM" --cache-dir "$OUT/dev_ca
 step heldout python experiments/run_phase2.py --llm "$LLM" --cache-dir "$OUT/heldout_cache" --task-seeds 2,3 \
     $FAULTS --verify --methods "$METHODS" --samples 3 --workers "$WORKERS" ${CAP[@]+"${CAP[@]}"} --out "$OUT/heldout"
 for d in dev heldout; do
-    step "analysis:$d" python experiments/phase2_analysis.py "$OUT/$d" > /dev/null
+    step "analysis:$d" quietly python experiments/phase2_analysis.py "$OUT/$d"
 done
 echo "=== finished, failed=$failed ==="
 exit "$failed"
