@@ -1,0 +1,85 @@
+"""Copy a Phase 2 result directory into the repository.
+
+    python experiments/import_phase2_results.py RUN_DIR results/NAME [--cache CACHE_DIR]
+
+Runs are made outside the repository so that each records a clean working tree. Importing
+changes no measured value. It
+
+  - copies `recovery.csv`, `tasks.json`, `analysis.txt`, `method_table.csv`, `drift.csv`,
+    `summary.txt`, `restore_bench.csv`, `bench.json` and `workload/` as they are;
+  - copies `traces/` with each `recoveries.jsonl` gzipped (one line per recovery: the units
+    re-executed and why, the plan patch, refunds, emails that cannot be withdrawn, conflicts);
+  - with `--cache`, copies the responses the run recorded that the repository does not already
+    hold under `results/phase1_*/response_cache/` or an earlier import, so a replay needs the
+    Phase 1 caches and this directory together;
+  - rewrites the absolute output and cache paths in `tasks.json` to names relative to the
+    repository, and lists what it rewrote under `imported`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLAIN = ("recovery.csv", "tasks.json", "analysis.txt", "method_table.csv", "drift.csv", "summary.txt",
+         "restore_bench.csv", "bench.json")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("run")
+    ap.add_argument("dest")
+    ap.add_argument("--cache", default="", help="the response cache the run used")
+    args = ap.parse_args()
+    run, dest = Path(args.run), Path(args.dest)
+    if dest.exists() and any(dest.iterdir()):
+        ap.error("the destination is not empty")
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in PLAIN:
+        if (run / name).exists():
+            shutil.copy(run / name, dest / name)
+    if (run / "workload").exists():
+        shutil.copytree(run / "workload", dest / "workload")
+    n_traces = 0
+    for path in sorted((run / "traces").rglob("*")) if (run / "traces").exists() else []:
+        if path.is_dir():
+            continue
+        out = dest / "traces" / path.relative_to(run / "traces")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if path.name == "recoveries.jsonl":
+            with path.open("rb") as src, gzip.open(str(out) + ".gz", "wb", mtime=0) as dst:
+                shutil.copyfileobj(src, dst)
+        else:
+            shutil.copy(path, out)
+        n_traces += 1
+    n_new = 0
+    if args.cache:
+        held = {p.name for p in (ROOT / "results").glob("*/response_cache/*.json")}
+        (dest / "response_cache").mkdir()
+        for path in sorted(Path(args.cache).glob("*.json")):
+            if path.name not in held:
+                shutil.copy(path, dest / "response_cache" / path.name)
+                n_new += 1
+    meta_path = dest / "tasks.json"
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        rewritten = {}
+        for key in ("out", "cache_dir", "resample_from"):
+            value = (meta.get("config") or {}).get(key)
+            if value and str(value).startswith("/"):
+                rewritten[f"config.{key}"] = "an absolute path outside the repository"
+                meta["config"][key] = f"<run directory>/{Path(str(value)).name}"
+        meta["imported"] = {"into": str(dest), "rewritten": rewritten,
+                            "recoveries": "traces/*/recoveries.jsonl gzipped",
+                            "response_cache": (f"{n_new} responses new to the repository; replay with the Phase 1 "
+                                               "caches copied into the same directory") if args.cache else "not copied"}
+        meta_path.write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+    print(f"imported {run} into {dest}: {n_traces} trace files, {n_new} new responses")
+
+
+if __name__ == "__main__":
+    main()

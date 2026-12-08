@@ -29,9 +29,9 @@ usual remedies are to restart the workflow or to resume it from a checkpoint. Bo
 was correct, repeat its side effects, and assume the shared state can be rolled back although
 others may have written to it since. We built a recovery engine that confines recovery to what the
 fault changed. It keeps a write log of shared state with the writer and readers of every version,
-re-executes an agent only when a fingerprint of its inputs has changed, asks the planner for a
-patch that keeps unaffected plan steps verbatim, and applies only the side effects that differ from
-those already made.
+re-executes an agent only when a fingerprint of its inputs has changed, pins a re-made plan to the
+plan it replaces so that restated steps do not count as changed, and applies only the side effects
+that differ from those already made.
 \AbstractResults
 \end{abstract}
 
@@ -62,9 +62,9 @@ later writes by others in place; a snapshot cannot.
 Phase~1's tracking policies and memoized replay are settings of the same four passes, so they
 share state handling, accounting and the faulty run they start from.
 \item \textbf{Delta recovery} (\S\ref{sec:delta}). Told only which unit was faulty, it re-executes
-that unit, learns from the difference in its output what changed, and re-executes another unit only
-if its recorded inputs differ. The planner returns a patch against its previous plan, and a
-re-executed step changes the world only where its call differs from the one it replaces.
+that unit and then only the units whose recorded inputs differ. A re-made plan is pinned to the plan
+it replaces, and a re-executed step changes the world only where its call differs from the one it
+replaces.
 \item \textbf{An evaluation of where each method fails} (\S\ref{sec:eval}): on held-out tasks,
 under re-sampling, on faults that leave no wrong value behind, and after outside actors have
 written to the shared state.
@@ -148,7 +148,7 @@ resource the recovered run has already written reads as that value. An input the
 not write, such as a source document, reads as the version the step read the first time, not as
 whatever replaced it since. Anything else reads as the current state.
 
-\subsection{One engine, six methods}
+\subsection{One engine, seven methods}
 \label{sec:engine}
 \begin{table}[t]
 \centering\small
@@ -162,7 +162,8 @@ Suffix replay & from the faulty unit on & fresh & undo, redo \\
 Message closure & reachable by message or state & fresh & undo, redo \\
 Fact closure$^\dagger$ & citing a corrupted fact & fresh & undo, redo \\
 Memoized replay & inputs changed & fresh & reconcile \\
-\textbf{Delta recovery} & inputs changed & \textbf{patch} & reconcile \\
+\textbf{Delta recovery} & inputs changed & \textbf{fresh, pinned} & reconcile \\
+Patch & inputs changed & patch, checked & reconcile \\
 \bottomrule
 \end{tabular}
 \caption{Methods as settings of the engine. $^\dagger$Told which facts or steps inside the faulty
@@ -172,7 +173,7 @@ unit were corrupted; the others are told only the unit.}
 Table~\ref{tab:methods} lists the methods. Suffix replay is the checkpoint ``time travel'' of agent
 frameworks~\cite{langgraph}: go back to the faulty unit and run everything after it. Message and
 fact closure are Phase~1's tracking policies made real: units outside the predicted set are reused
-on trust. The last two decide by \emph{input fingerprint}. When a unit runs, the runtime records a
+on trust. The last three decide by \emph{input fingerprint}. When a unit runs, the runtime records a
 hash of each input that reaches its prompt: the source text for a researcher; the goal and every
 fact for the planner; for an executor its step, each cited fact and each state value it read.
 During redo a unit is re-executed if it is the faulty one or if a recorded hash differs, and the
@@ -182,23 +183,30 @@ sense that a reused result was computed from inputs equal to its current ones. I
 finer oracle Phase~1's fact policy needed: re-executing the faulty unit and comparing its output
 with the recorded one shows which facts changed.
 
-\subsection{Patching the plan}
+\subsection{Keeping the plan in place}
 \label{sec:delta}
 Memoization assumes that re-executing with unchanged inputs gives an unchanged output. A model
 breaks that at the planner. Any corrected fact changes the planner's input; a fresh plan states
 even its unaffected steps in new words; every executor's input therefore changes, and memoized
 replay re-executes all of them. The fault is contained by the dependency structure and then spread
-again by re-sampling.
+again by re-sampling. We tried two ways to stop this.
 
-Delta recovery keeps the planner from restating what did not change. It gives the planner the
-goal, the current facts, the list of facts that changed, and the previous plan, and asks for a
-\emph{patch}: full steps to replace or add, and ids of steps to remove. A step in neither list is
-kept verbatim, so its executor's fingerprint is unchanged and its result is reused. The planner,
-which sees all the facts, decides which steps a change reaches; that includes choices no citation
-records, such as which vendor is cheapest. The fingerprint check then decides which executors run.
-The same call audits a plan that is itself the faulty result. The previous plan is presented as
-data from an earlier run, a removed fact is named without its value, and \S\ref{sec:eval} measures
-whether an instruction injected into the plan survives its own repair.
+\para{Pinning.} Delta recovery re-plans afresh and then \emph{pins} the new plan to the old one: a
+new step is replaced by a previous step, verbatim, when both ask for the same action (tool, target,
+amount, content, subject and the state they read) and the previous step's executor did what that
+action says. The pinned step's fingerprint is the recorded one, so its result is reused. The second
+condition is what makes this safe. In one development case a plan built from a fabricated fact kept
+the payment step's fields but told the executor, in its note, to hold the payment; pinning on the
+step alone brought the note, and the missing payment, back.
+
+\para{Patching.} The alternative gives the planner the goal, the current facts, the list of facts
+that changed and the previous plan, and asks for a \emph{patch}: steps to replace or add, ids to
+remove, and the order of the result. A step in neither list is kept verbatim. A patch costs far
+fewer generated tokens than a plan, but it rests on the planner's word that the steps it keeps
+still stand. The engine checks what it can without a model: a patch whose order names a step it
+neither keeps nor gives, or that keeps a step whose executor did not carry it out as stated, is set
+aside for a fresh plan. The previous plan is presented as data, and a removed fact is named without
+its value, since either may be the injected text that recovery is removing.
 
 \subsection{Reconciling effects}
 \label{sec:effects}
@@ -332,9 +340,13 @@ one that gives control over temperature and seed.
 \emph{Fact closure as a recovery.} It was Phase~1's most promising estimate. Executed, it keeps a
 wrong result in \FactKeptWrong{} of the \PropCases{} propagated runs, because it reuses on trust
 what it did not flag.
-\emph{Memoization by itself.} We expected the fingerprint check to be the mechanism and the plan
-patch a refinement. It is the other way round: the check is what makes reuse safe, but with a
-re-sampled plan it has almost nothing left to reuse (\S\ref{sec:resample}).
+\emph{Memoization by itself.} The fingerprint check makes reuse safe, but with a re-sampled plan
+it has almost nothing left to reuse (\S\ref{sec:resample}).
+\emph{The plan patch as the mechanism.} It was our design until the first full run on the
+development seeds: \PatchFirstFailed{} of \PatchFirstTotal{} recoveries ended in a wrong state,
+silently. The planner miscomputed a changed amount, named a new step without giving it, or kept a
+step that was already wrong in the faulty run. Pinning a fresh plan recovered all of them at the
+same token cost, so the patch became the faster, less certain variant (\S\ref{sec:resample}).
 \emph{Following the edges a faulty run left.} A step that read a value which was never written
 read nobody, so the trace has no edge to it, and a closure over observed reads cannot reach it
 (\S\ref{sec:newfaults}).

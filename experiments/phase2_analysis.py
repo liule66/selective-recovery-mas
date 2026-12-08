@@ -14,6 +14,7 @@ samples is given separately.
 
 from __future__ import annotations
 
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -176,8 +177,9 @@ def main(directory: str) -> None:
                 f"task success {sum(c['success'] for c in clean)} of {len(clean)}.")
 
     patches = []
-    for path in sorted((out / "traces").glob("*/recoveries.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
+    for path in sorted((out / "traces").glob("*/recoveries.jsonl*")):
+        text = gzip.open(path, "rt", encoding="utf-8").read() if path.suffix == ".gz" else path.read_text(encoding="utf-8")
+        for line in text.splitlines():
             r = json.loads(line)
             if r["method"] in ("patch", "patch-unchecked") and r["patch"] is not None:
                 plan = next(u for u in r["units"] if u["unit"] == "plan")
