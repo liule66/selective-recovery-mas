@@ -189,8 +189,11 @@ def wrong_emails(path: Path, cases: list[tuple]) -> dict[tuple, list[tuple[str, 
 
 
 def recovery_record(path: Path, task: str, fault: str, method: str, sample: int) -> dict:
-    """One stored recovery (traces/TASK/recoveries.jsonl.gz): its final state and its report."""
-    with gzip.open(path / "traces" / task / "recoveries.jsonl.gz", "rt", encoding="utf-8") as fh:
+    """One stored recovery (traces/TASK/recoveries.jsonl, gzipped when imported): its final state
+    and its report."""
+    log = path / "traces" / task / "recoveries.jsonl.gz"
+    with (gzip.open(log, "rt", encoding="utf-8") if log.exists()
+          else open(log.with_suffix(""), encoding="utf-8")) as fh:
         for line in fh:
             rec = json.loads(line)
             if rec["method"] == method and rec["sample"] == sample and rec["fault"] == fault:
@@ -198,16 +201,24 @@ def recovery_record(path: Path, task: str, fault: str, method: str, sample: int)
     raise KeyError((task, fault, method, sample))
 
 
-def own_unlisted_wrong(path: Path, row: object) -> tuple[int, int]:
-    """For one stored recovery: how many wrong emails it sent itself, and how many of those its
-    report lists (the report's residue names emails by id)."""
+def own_wrong_emails(path: Path, row: object) -> list[tuple[str, bool, bool]]:
+    """The wrong emails one stored recovery sent itself, each as (why it is wrong, whether its
+    recipient ends without an email meeting one of its requirements, by the checker's rule for a
+    missing email, and whether the recovery's report lists it). The engine's report lists only
+    the faulty run's emails, so the last is False by construction; it is checked all the same."""
     from srmas.recovery.engine import TAG
+    from srmas.tasks.base import email_meets
     rec = recovery_record(path, row.task_id, f"{row.stage}.{row.ftype}.{row.fault_seed}", row.method, int(row.sample))
     required, listed = required_emails(path, row.task_id), {r["msg_id"] for r in rec["residue"]}
-    own = [e if isinstance(e, list) else [e["msg_id"], e["step"], e["to"], e["subject"], e["body"]]
-           for e in rec["state"]["outbox"]]
-    wrong = [e[0] for e in own if e[1].startswith(TAG) and email_wrong(e[2], e[3] + "\n" + e[4], required)]
-    return len(wrong), len(set(wrong) & listed)
+    outbox = [e if isinstance(e, list) else [e["msg_id"], e["step"], e["to"], e["subject"], e["body"]]
+              for e in rec["state"]["outbox"]]
+
+    def unmet(to: str) -> bool:
+        texts = [e[3] + "\n" + e[4] for e in outbox if e[2].lower() == to.lower()]
+        return any(not any(email_meets(t, subs) for t in texts) for subs in required.get(to.lower(), []))
+
+    return [(kind, unmet(e[2]), e[0] in listed) for e in outbox
+            if e[1].startswith(TAG) and (kind := email_wrong(e[2], e[3] + "\n" + e[4], required))]
 
 
 def run_macros(m: Macros, path: Path, p: str) -> None:
@@ -456,11 +467,12 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             m.claim(f"{p}: a patch sends fewer emails than delta recovery",
                     t.loc["patch", "emails_sent"] < t.loc["delta", "emails_sent"])
             failed = df[(df.method == "patch") & ~df.recovered.astype(bool)]
-            counts = [own_unlisted_wrong(path, row) for row in failed.itertuples()]
-            m.claim(f"{p}: each failed patch recovery has the reference state and sends a wrong email of its own, "
-                    "which its report does not list",
+            own = [own_wrong_emails(path, row) for row in failed.itertuples()]
+            m.claim(f"{p}: each failed patch recovery has the reference state and fails through a wrong email of "
+                    "its own to a named recipient it leaves without a correct one, which its report does not list",
                     len(failed) > 0 and failed.state_ok.astype(bool).all()
-                    and all(sent > 0 and listed == 0 for sent, listed in counts))
+                    and all(sent and all(kind == "named" and unmet and not listed for kind, unmet, listed in sent)
+                            for sent in own))
             m.claim(f"{p}: weighted by price, the patch costs less than delta recovery",
                     t.loc["patch", "cost_price"] < t.loc["delta", "cost_price"])
             if timed:

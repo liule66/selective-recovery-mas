@@ -272,8 +272,8 @@ fault, a timeout at each stage, the source faults): \HeldCasesRun{} faulty runs 
 \DevCasesRun{} from \DevTasksRan{} development tasks\DevFailedNote; the clean runs pass the checker in
 \HeldCleanOkOf{} held-out and \DevCleanOkOf{} development tasks. A faulty run is recorded once. Every method recovers a copy of it,
 told the same fault identity, for \HeldSamples{} recorded samples of the model (Claude Haiku~5.5, reported by the provider as
-\HeldServedBy, with its default sampling); always-verify, which has no oracle, re-runs the workflow with a
-verifier after every unit. A method's number is the mean over cases of the mean over samples, on the
+\HeldServedBy, with its default sampling); always-verify, which has no oracle, replaces the faulty run with one
+checked after every unit. A method's number is the mean over cases of the mean over samples, on the
 cases every method finished; intervals are 95\%, from a bootstrap over the tasks, paired by case. \emph{Cost} is re-executed tokens over the tokens of the task's clean run\HeldCleanUnusableNote. Model time
 leaves out waits for a retry, which \HeldRetriedOf{} held-out requests needed.
 \HeldUnusableSentence{} \HeldFinishedSentence
@@ -303,7 +303,7 @@ Patch & \HeldPatchRecovered & \HeldPatchSuccess & \HeldPatchCost & \HeldPatchUni
 stored values and files as in the reference, every required email sent. \emph{Cost}:
 re-executed tokens over a clean run's (always-verify: the tokens it adds).
 \emph{Success}: correct, and no wrong email left in place, which no method can recall.
-\emph{again}: emails to a recipient who already had a correct one. $^\dagger$Finer oracle.
+\emph{again}: correct emails to a recipient who already had one. $^\dagger$Finer oracle.
 Between samples a method's \emph{Correct} moves by at most \HeldMaxRecoveredSpread{} points and
 its cost by at most \HeldMaxCostSpread.}
 \label{tab:main}
@@ -313,8 +313,8 @@ On the held-out task instances (Table~\ref{tab:main}) delta recovery ends in the
 case it \HeldDeltaVsRestartSaving{} of a clean run against restart and \HeldDeltaVsMemoSaving{}
 against memoized replay. It refunds \HeldDeltaRefunds{} payments per recovery where restart refunds
 \HeldRestartRefunds, and sends \HeldDeltaEmails{} emails where restart sends \HeldRestartEmails;
-\HeldDeltaEmailsAgain{} and \HeldRestartEmailsAgain{} of them go to a recipient who already had a
-correct one. It keeps \HeldDeltaReused{} units per recovery without re-executing them and
+\HeldDeltaEmailsAgain{} and \HeldRestartEmailsAgain{} of them repeat a correct email its recipient
+already had. It keeps \HeldDeltaReused{} units per recovery without re-executing them and
 re-executes \HeldDeltaStages{} of the three stages, where restart keeps \HeldRestartReused{} and
 re-executes \HeldRestartStages. No method adapts its work to a budget, so a recovery over one
 counts as failed. Within half a clean run's tokens delta recovery is correct in
@@ -324,7 +324,7 @@ counts as failed. Within half a clean run's tokens delta recovery is correct in
 and \HeldVerifyCostMin, in none. Within 1.1 restart, suffix replay, memoized replay and delta
 recovery are all correct, always-verify in \HeldVerifyWithinOne. Weighted by price (an output token
 costs \PriceOutTimesIn{} input ones), delta recovery costs \HeldDeltaPrice, restart \HeldRestartPrice,
-the patch \HeldPatchPrice{} and always-verify \HeldVerifyPrice. The saving depends on where the fault entered: a recovery of a
+the patch \HeldPatchPrice{} and always-verify \HeldVerifyPrice. The saving depends on where the fault entered: delta recovery of a
 propagated fault costs \HeldDeltaCostExec{} at an executor, \HeldDeltaCostPlan{} at the planner and
 \HeldDeltaCostResearch{} at a researcher, whose correction forces a new plan.
 
@@ -474,9 +474,9 @@ with no actors, also whether a reconciling method repeated an effect; and, for a
 the run, the conflicts, misled readers and stale inputs reported. With
 actors interleaved, a fault that changes the plan's shape or loses a step has no fault-free
 counterpart, so \FuzzDuringSkipped{} of the \FuzzDuringFaulty{} interleaved faulty runs are left out.
-At the frozen revision the check differs in \FuzzDifferingSome{} of \FuzzRecoveries{} recoveries of
-\FuzzTasks{} random tasks; on the engine before the second review it differs in
-\FuzzBeforeDiffering{} of \FuzzBeforeRecoveries, \FuzzBeforeDifferingDone{} of them in what recovery did.
+At the frozen revision \FuzzDifferingSome{} of \FuzzRecoveries{} recoveries of \FuzzTasks{} random
+tasks differ; on the engine before the second review \FuzzBeforeDiffering{} of \FuzzBeforeRecoveries{}
+do, \FuzzBeforeDifferingDone{} in what recovery did and the rest only in what it reported.
 
 \section{Experience}
 \label{sec:experience}
@@ -508,19 +508,19 @@ copy (the same unit of rollback) and one model.
 \emph{A mock that rewords.} The test double returns the reference answer and, under a salt,
 rewords a plan and an email as a re-sampled model would. The cascade that defeats memoization
 showed up in a unit test before any model call.
-\emph{Review without our conclusions.} Nine times a separate model session got the code and the
-assignment and none of our conclusions. It found the moved-step error below, a payment made twice after an outside actor had settled it and one withheld
+\emph{Review without our conclusions.} Eleven times a separate model session got the code and none of
+our conclusions. It found the moved-step error below, a payment made twice after an outside actor had settled it and one withheld
 because an unrelated payment matched it (our check had missed that: its generator and its oracle
 shared the engine's rule), a duplicate-email count zero by construction, true detections of
 source faults booked as false positives, and, after the held-out run, an abstract that called a
 recovery correct with a wrong email left in place. Each finding in the engine became a property the
 randomized check holds.
-\emph{Numbers written by a script.} Every Phase~2 number here is a macro generated from the
-result files (Phase~1's are quoted from its report; the small-model trial kept no files), and
-\ClaimsTotal{} checks test their provenance and statements in the text; a test fails if
+\emph{Numbers written by a script.} Every measured Phase~2 number is a macro generated from
+the result files (Phase~1's are quoted from its report; the small-model trial kept no files), and
+\ClaimsTotal{} checks test the files' provenance and statements in the text; a test fails if
 regenerating changes a number or a check fails. One check failed on the held-out run: that every method deciding
 by fingerprint recovers more timeouts than either closure (the patch does not); after the run it
-became the check that none of them keeps a wrong result.
+became that none of them keeps a wrong result.
 
 \para{Difficulties.}
 \emph{Two orders of time.} A re-executed step is early in the workflow and late on the clock, and

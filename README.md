@@ -58,8 +58,8 @@ faulty run they start from:
 
 Ablations: `fact-unit` (the fact closure told only the unit), `patch-unchecked`, `delta-naive`
 (no reconciliation), and `restart+reconcile`, `message+reconcile`, `fact+reconcile`. The baselines
-are no recovery and always-verify, which re-runs the workflow with a verifier after every unit and
-is not told the fault.
+are no recovery and always-verify, which runs the workflow in the faulty run's place with a
+verifier after every unit and is not told the fault.
 
 Delta recovery, the mechanism under test, rests on three pieces:
 
@@ -113,7 +113,7 @@ downstream unit), each recovered by every method in 3 recorded samples of Claude
 method finished every recovery. Means per recovery over all 304 runs (report Table 2, which also
 gives the development tasks):
 
-| Method | Correct | Success | Cost (clean run = 1) | Units re-executed | Refunds | Emails sent | ... to a recipient who had a correct one | Model time (s) |
+| Method | Correct | Success | Cost (clean run = 1) | Units re-executed | Refunds | Emails sent | Correct emails to a recipient who already had one | Model time (s) |
 |---|---|---|---|---|---|---|---|---|
 | No recovery | 36.8% | 36.8% | | | | | | |
 | Always-verify (no oracle) | 89.8% | 89.8% | 1.12 | 1.1 | | | | 16.9 |
@@ -128,8 +128,8 @@ gives the development tasks):
 *Correct*: payments, stored values and files match the reference and every required email exists.
 *Success*: correct, and no wrong email left in place. No method can recall an email, and 89 of the
 304 faulty runs had sent a wrong one before the fault was found, so no recovery of a faulty run can
-succeed in more than 70.7% of cases. Always-verify is not bound by this: it checks every unit
-before the workflow acts on it.
+succeed in more than 70.7% of cases. Always-verify is not bound by this: it runs in the faulty
+run's place and checks every unit before the workflow acts on it.
 
 - **Cost.** Paired by case, delta recovery saves 0.56 of a clean run's tokens against a full
   restart (95% interval 0.54 to 0.59, resampling tasks) and 0.12 (0.09 to 0.15) against memoized
@@ -155,11 +155,12 @@ before the workflow acts on it.
   full-copy snapshot takes 1,450 ms; withdrawing a run from the write log takes at most 5.7 ms at
   every size in the benchmark's own run (in the offline suite's run, 6.6 ms at 1,000,000 keys and
   19.4 ms at its slow first size). The store keeps every version and never compacts. A
-  copy-on-write snapshot (not measured) would grow with the blocks a run changed, and would still
-  lose the later writes of others.
-- **Randomized check.** At the frozen revision the check finds no difference from a fault-free run
-  in any of 485,730 recoveries of 250 generated tasks; on the engine as it stood before the second
-  review it differs in 160,734 of 473,970.
+  copy-on-write snapshot was not measured.
+- **Randomized check.** At the frozen revision none of 485,730 recoveries of 250 generated tasks
+  differs from a fault-free run; on the engine as it stood before the second review 160,734 of
+  473,970 do, 15,217 in what recovery did and the rest only in what it reported. Interleaved
+  faulty runs with no fault-free counterpart are left out: 18,606 of 49,608 at the frozen
+  revision, 20,958 on the earlier engine.
 
 The report's numbers are macros generated from these result directories
 (`python experiments/make_report_numbers.py ... --check report/final/main.tex` fails if a number is
