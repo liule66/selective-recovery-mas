@@ -20,7 +20,7 @@ concerns something else, so the checker's verdict on it is a false failure. A te
 is listed in the output with `"label": null`, so it can be read and labelled.
 
 The emails are those of the stored runs: each faulty run's outbox (traces/TASK/FAULT.json) and each
-recovery's final outbox (traces/TASK/recoveries.jsonl). Always-verify's runs are not stored; they
+recovery's final outbox (traces/TASK/recoveries.jsonl, gzipped in an imported run). Always-verify's runs are not stored; they
 are run again from the response cache, which makes no model call and gives the run that was
 recorded. The script writes RUN_DIR/email_rule_audit.json (the decided texts with their labels,
 and how many rows the labels change) and RUN_DIR/email_rule_rows.csv (every finished row of
@@ -31,6 +31,7 @@ the recorded ones, and as they are with the labelled false failures counted as m
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import re
@@ -87,9 +88,9 @@ def stored_outboxes(run: Path) -> dict[tuple, list[Email]]:
             env = json.loads(f.read_text(encoding="utf-8"))["environment"]
             boxes[(tdir.name, s.stage, s.ftype, s.seed, "none", 0)] = [
                 (e["to"].lower(), e["subject"] + "\n" + e["body"]) for e in env["outbox"]]
-        log = tdir / "recoveries.jsonl"
-        if log.exists():
-            for line in log.open(encoding="utf-8"):
+        log, packed = tdir / "recoveries.jsonl", tdir / "recoveries.jsonl.gz"  # gzipped once imported
+        if log.exists() or packed.exists():
+            for line in (log.open(encoding="utf-8") if log.exists() else gzip.open(packed, "rt", encoding="utf-8")):
                 r = json.loads(line)
                 s = spec_of(r["fault"])
                 boxes[(tdir.name, s.stage, s.ftype, s.seed, r["method"], int(r["sample"]))] = [

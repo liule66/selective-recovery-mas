@@ -29,10 +29,15 @@ def test_the_audit_reproduces_every_recorded_verdict_including_always_verify(tmp
          "--samples", "2", "--workers", "2", "--out", str(run), "--cache-dir", str(cache)],
         cwd=ROOT, capture_output=True, text=True)
     assert made.returncode == 0, made.stdout[-2000:] + made.stderr[-2000:]
-    done = subprocess.run([sys.executable, "experiments/audit_email_rule.py", str(run), "--llm", "mock",
+    imported = tmp_path / "imported"  # as the results are committed: recoveries.jsonl gzipped
+    moved = subprocess.run([sys.executable, "experiments/import_phase2_results.py", str(run), str(imported)],
+                           cwd=ROOT, capture_output=True, text=True)
+    assert moved.returncode == 0, moved.stdout[-2000:] + moved.stderr[-2000:]
+    assert list(imported.glob("traces/*/recoveries.jsonl.gz"))
+    done = subprocess.run([sys.executable, "experiments/audit_email_rule.py", str(imported), "--llm", "mock",
                            "--cache", str(cache)], cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
-    audit = json.loads((run / "email_rule_audit.json").read_text())
+    audit = json.loads((imported / "email_rule_audit.json").read_text())
     assert audit["rows"] > 0 and audit["rows_disagreeing"] == 0 and not audit["rows_unstored"]
-    rows = (run / "email_rule_rows.csv").read_text().splitlines()
+    rows = (imported / "email_rule_rows.csv").read_text().splitlines()
     assert any(",verify," in r for r in rows)  # always-verify, run again from the cache
