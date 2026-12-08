@@ -14,7 +14,9 @@ what it cannot undo, and stays correct after outside actors have changed the sha
 **Status.** Phase 2 is complete: the recovery engine and its methods, the fault injection (Phase 1's
 faults, stored-value corruption, timeouts, source faults), the baselines, the experiments after the
 environment has moved on, and the final report. The held-out task seeds were run once, live, at the
-frozen revision `d68ef5d`; every other result was produced at the same revision.
+frozen revision `d68ef5d`; every other Phase 2 result was produced at the same revision, except
+three directories from earlier revisions that the report cites in its account of what did not work
+(listed under [Reproduce the Phase 2 numbers](#reproduce-the-phase-2-numbers-no-api-key-no-cost)).
 
 - Final report: [report/final/main.pdf](report/final/main.pdf) (source: [main.tex](report/final/main.tex)).
   Every Phase 2 measurement in it is a macro that
@@ -111,17 +113,23 @@ downstream unit), each recovered by every method in 3 recorded samples of Claude
 method finished every recovery. Means per recovery over all 304 runs (report Table 2, which also
 gives the development tasks):
 
-| Method | Correct | Cost (clean run = 1) | Units re-executed | Refunds | Emails sent | ... to a recipient who had a correct one | Model time (s) |
-|---|---|---|---|---|---|---|---|
-| No recovery | 36.8% | | | | | | |
-| Always-verify (no oracle) | 89.8% | 1.12 | 1.1 | | | | 16.9 |
-| Full restart | 100% | 1.00 | 11.0 | 2.62 | 1.00 | 0.66 | 21.7 |
-| Suffix replay | 100% | 0.74 | 7.8 | 2.25 | 1.00 | 0.66 | 15.4 |
-| Message closure | 99.7% | 0.65 | 6.5 | 2.16 | 0.86 | 0.52 | 13.5 |
-| Fact closure (finer oracle) | 94.1% | 0.31 | 2.5 | 0.56 | 0.31 | 0.02 | 7.2 |
-| Memoized replay | 100% | 0.56 | 5.3 | 0.39 | 0.49 | 0.15 | 11.7 |
-| **Delta recovery** | **100%** | **0.44** | 3.7 | 0.39 | 0.49 | 0.15 | 9.8 |
-| Plan patch | 99.3% | 0.45 | 3.0 | 0.39 | 0.34 | 0.00 | 6.3 |
+| Method | Correct | Success | Cost (clean run = 1) | Units re-executed | Refunds | Emails sent | ... to a recipient who had a correct one | Model time (s) |
+|---|---|---|---|---|---|---|---|---|
+| No recovery | 36.8% | 36.8% | | | | | | |
+| Always-verify (no oracle) | 89.8% | 89.8% | 1.12 | 1.1 | | | | 16.9 |
+| Full restart | 100% | 70.7% | 1.00 | 11.0 | 2.62 | 1.00 | 0.66 | 21.7 |
+| Suffix replay | 100% | 70.7% | 0.74 | 7.8 | 2.25 | 1.00 | 0.66 | 15.4 |
+| Message closure | 99.7% | 70.7% | 0.65 | 6.5 | 2.16 | 0.86 | 0.52 | 13.5 |
+| Fact closure (finer oracle) | 94.1% | 69.1% | 0.31 | 2.5 | 0.56 | 0.31 | 0.02 | 7.2 |
+| Memoized replay | 100% | 70.7% | 0.56 | 5.3 | 0.39 | 0.49 | 0.15 | 11.7 |
+| **Delta recovery** | **100%** | **70.7%** | **0.44** | 3.7 | 0.39 | 0.49 | 0.15 | 9.8 |
+| Plan patch | 99.3% | 70.7% | 0.45 | 3.0 | 0.39 | 0.34 | 0.00 | 6.3 |
+
+*Correct*: payments, stored values and files match the reference and every required email exists.
+*Success*: correct, and no wrong email left in place. No method can recall an email, and 89 of the
+304 faulty runs had sent a wrong one before the fault was found, so no recovery of a faulty run can
+succeed in more than 70.7% of cases. Always-verify is not bound by this: it checks every unit
+before the workflow acts on it.
 
 - **Cost.** Paired by case, delta recovery saves 0.56 of a clean run's tokens against a full
   restart (95% interval 0.54 to 0.59, resampling tasks) and 0.12 (0.09 to 0.15) against memoized
@@ -134,13 +142,21 @@ gives the development tasks):
   recovery; told the faulty document, delta recovery recovers all of them.
 - **Irreversible effects.** 89 of the 304 faulty runs had sent a wrong email before the fault was
   found. No method can recall one, so no recovery can succeed in more than 70.7% of cases; delta
-  recovery reaches that bound and lists every such email in its report.
+  recovery reaches that bound and lists every such email in its report. Always-verify succeeds in
+  89.8%: for irreversible effects, checking before acting beats repairing afterwards, when the
+  check notices the fault.
+- **Price.** Weighting output tokens five times input ones, as the model is priced, delta recovery
+  costs 0.50 of a clean run, restart 1.00, the plan patch 0.37 and always-verify 0.83.
 - **After the environment has moved on** (240 faulty development runs with scripted outside
   actors): rolling back to a snapshot loses all 1,842 unrelated outside writes; recovery from the
   write log loses none, reports all 44 conflicts and names all 201 outside reads of a wrong value.
 - **Overhead.** A run's journal takes 2.3 KB and its fingerprints 3.3 KB; with a model that answers
-  instantly, recording both adds 0.2 ms to a run. At 1,000,000 keys in SQLite, restoring a snapshot takes 1,450 ms; withdrawing a
-  run from the write log takes at most 5.7 ms at every size measured.
+  instantly, recording both adds 0.2 ms to a run. At 1,000,000 keys in SQLite, restoring a
+  full-copy snapshot takes 1,450 ms; withdrawing a run from the write log takes at most 5.7 ms at
+  every size in the benchmark's own run (in the offline suite's run, 6.6 ms at 1,000,000 keys and
+  19.4 ms at its slow first size). The store keeps every version and never compacts, so the log
+  grows with the writes. A copy-on-write snapshot would grow with the blocks a run changed, and
+  would still lose the later writes of others.
 - **Randomized check.** At the frozen revision the recovered state matches a fault-free run in all
   485,730 recoveries of 250 generated tasks; the engine as it stood before the second review
   differs in 160,734.
@@ -163,7 +179,7 @@ bash experiments/run_phase2_offline.sh /absolute/output/dir
 ```
 
 The script lists its steps; the randomized check takes most of the time
-(`FUZZ_SEEDS=0:25` runs a tenth of it). Each output directory corresponds to a committed one:
+(`FUZZ_SEEDS=0:25` runs a tenth of it; `WORKERS`, default 8, sets the processes of the replay steps). Each output directory corresponds to a committed one:
 `dev`, `heldout`, `drift`, `cold_bench`, `tracking_bench` and `fuzz` to `results/phase2_<name>`,
 `restore_bench` to `results/phase2_restore_bench_suite`, and `deterministic` and `borrowed` to
 `results/phase2_dev_<name>`. In the suite's run of the restore benchmark every operation took
@@ -186,7 +202,8 @@ every required value plainly elsewhere. `experiments/audit_email_rule.py RUN_DIR
 lists every email that rule alone failed (three texts in each of `phase2_dev` and `phase2_heldout`)
 and recomputes every row with the ones that are correct when read, as labelled by hand in
 `RUN_DIR/email_rule_labels.json`, counted as met; the report's Limitations say what that changes.
-The rule itself was not changed after the held-out run.
+The rule itself was not changed after the held-out run. Both committed audits were recorded from a
+clean checkout of the frozen revision (`audit_source` in each `email_rule_audit.json`).
 
 To recover one stored faulty run and read its report, build a cache that holds every response:
 
@@ -243,8 +260,9 @@ python -m pip install -e ".[dev]"
 python -m pytest -q              # no API key needed
 ```
 
-`requirements-measurement.txt` pins the exact package versions used for the Claude measurements; the
-install above takes current versions.
+`requirements-phase2.txt` pins the exact package versions of the Phase 2 runs (anthropic 2.16.0,
+pandas 3.1.2) and `requirements-measurement.txt` those of the Phase 1 measurements; the install
+above takes current versions.
 
 ## Phase 1
 

@@ -3,7 +3,7 @@
  "labels": "email_rule_labels.json",
  "audit_source": {
   "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
-  "working_tree_dirty": true
+  "working_tree_dirty": false
  },
  "rows": 11248,
  "rows_unstored": [],

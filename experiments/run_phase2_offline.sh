@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Every Phase 2 measurement, without a model call: it replays recorded Claude responses.
 # No API key, no cost. About forty minutes on a laptop, most of it the randomized check
-# (FUZZ_SEEDS=0:25 checks a tenth of the random tasks in about three minutes).
+# (FUZZ_SEEDS=0:25 checks a tenth of the random tasks in about three minutes). WORKERS (default 8)
+# is the number of processes of each replay step.
 #
 #     bash experiments/run_phase2_offline.sh /absolute/output/dir
 #
@@ -33,6 +34,7 @@ OUT=${1:?usage: run_phase2_offline.sh /absolute/output/dir}
 FIRST=results/phase1_haiku_revised/response_cache
 DEV_CACHE=${DEV_CACHE:-results/phase2_dev/response_cache}
 HELD_CACHE=${HELD_CACHE:-results/phase2_heldout/response_cache}
+WORKERS=${WORKERS:-8}
 METHODS=restart,suffix,stage,message,fact,fact-unit,memo,restart+reconcile,message+reconcile,fact+reconcile
 LIVE_METHODS=restart,suffix,message,fact,fact-unit,memo,delta,patch,patch-unchecked,delta-naive,restart+reconcile
 FAULTS="--shared-state --timeouts --source-faults"
@@ -55,10 +57,10 @@ rm -rf "$OUT/dev_cache" && cp -R "$FIRST" "$OUT/dev_cache" || { echo "*** copyin
 cp -R results/phase1_haiku_shared_state/response_cache/. "$OUT/dev_cache/" || { echo "*** copying the shared-state cache FAILED"; exit 1; }
 
 step deterministic python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" \
-    --deterministic --shared-state --methods "$METHODS" --workers 8 --out "$OUT/deterministic"
+    --deterministic --shared-state --methods "$METHODS" --workers "$WORKERS" --out "$OUT/deterministic"
 step borrowed python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" \
     --resample-from results/phase1_haiku_repeat1/response_cache,results/phase1_haiku_repeat2/response_cache \
-    --methods restart,suffix,message,fact,memo --workers 8 --out "$OUT/borrowed"
+    --methods restart,suffix,message,fact,memo --workers "$WORKERS" --out "$OUT/borrowed"
 # The two timings run one at a time, before anything that uses several cores.
 step restore_bench python experiments/bench_restore.py --sizes 100,1000,10000,100000,1000000 --out "$OUT/restore_bench"
 step tracking_bench python experiments/bench_tracking.py --out "$OUT/tracking_bench"
@@ -67,7 +69,7 @@ step tracking_bench python experiments/bench_tracking.py --out "$OUT/tracking_be
 if [ -d "$DEV_CACHE" ]; then
     cp -R "$DEV_CACHE"/. "$OUT/dev_cache/" || { echo "*** copying $DEV_CACHE FAILED"; exit 1; }
     step dev python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" $FAULTS \
-        --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/dev"
+        --verify --methods "$LIVE_METHODS" --samples 3 --workers "$WORKERS" --out "$OUT/dev"
     # A timing, so on its own: a recovery started as a new process against one in a running process.
     step cold_bench python experiments/bench_cold.py --run-dir "$OUT/dev" --cache-dir "$OUT/dev_cache" \
         --out "$OUT/cold_bench"
@@ -84,7 +86,7 @@ if [ -d "$HELD_CACHE" ]; then
     rm -rf "$OUT/held_cache" && cp -R "$OUT/dev_cache" "$OUT/held_cache" || { echo "*** copying the dev cache FAILED"; exit 1; }
     cp -R "$HELD_CACHE"/. "$OUT/held_cache/" || { echo "*** copying $HELD_CACHE FAILED"; exit 1; }
     step heldout python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/held_cache" \
-        --task-seeds 2,3 $FAULTS --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/heldout"
+        --task-seeds 2,3 $FAULTS --verify --methods "$LIVE_METHODS" --samples 3 --workers "$WORKERS" --out "$OUT/heldout"
     analyse+=(heldout)
 else
     echo "*** heldout FAILED: no responses at $HELD_CACHE"

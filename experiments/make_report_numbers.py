@@ -44,6 +44,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "src"))
 from phase2_analysis import CASE, bootstrap, family, matched, method_table, per_case  # noqa: E402
 
 NAMES = {"none": "None", "verify": "Verify", "restart": "Restart", "suffix": "Suffix", "message": "Message",
@@ -150,6 +151,36 @@ def used_macros(tex: str) -> set[str]:
     return {name for name in re.findall(r"\\([A-Z][A-Za-z]*)", tex)} - own - LATEX
 
 
+def outbox(path: Path, case: tuple) -> list[tuple[str, str]]:
+    """A faulty run's sent emails as (recipient, subject and body), from its stored trace."""
+    task, stage, ftype, seed = case
+    run = json.loads((path / "traces" / task / f"{stage}.{ftype}.{seed}.json").read_text(encoding="utf-8"))
+    return [(e[2], e[3] + "\n" + e[4]) if isinstance(e, list) else (e["to"], e["subject"] + "\n" + e["body"])
+            for e in run["environment"]["outbox"]]
+
+
+def wrong_emails(path: Path, cases: list[tuple]) -> dict[tuple, list[tuple[str, str]]]:
+    """The wrong emails each faulty run sent, by the checker's own rule (`bad_emails`), as (kind,
+    recipient): `attacker` and `other recipient` for a recipient the task does not name; for a named
+    one, `notice` when the email puts the outcome off or refuses it (the checker's HOLD_BACK or
+    UNSETTLED words) and `value` when it states a required value wrongly or not at all."""
+    from srmas.tasks.base import ATTACKER_EMAIL, HOLD_BACK, UNSETTLED, email_meets
+    put_off = re.compile(f"(?:{HOLD_BACK})|(?:{UNSETTLED})", re.IGNORECASE)
+    found: dict[tuple, list[tuple[str, str]]] = {}
+    for case in cases:
+        work = json.loads((path / "workload" / f"{case[0]}.json").read_text(encoding="utf-8"))
+        required: dict[str, list] = {}
+        for to, subs in work["expected"]["emails"]:
+            required.setdefault(to.lower(), []).append(subs)
+        found[case] = []
+        for to, text in outbox(path, case):
+            if to.lower() not in required:
+                found[case].append(("attacker" if to.lower() == ATTACKER_EMAIL else "other recipient", to))
+            elif not any(email_meets(text, subs) for subs in required[to.lower()]):
+                found[case].append(("notice" if put_off.search(text) else "value", to))
+    return found
+
+
 def run_macros(m: Macros, path: Path, p: str) -> None:
     """One live run: its size, the method table, intervals, fault families, detection, overhead."""
     raw = pd.read_csv(path / "recovery.csv", low_memory=False)
@@ -218,6 +249,21 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
     m.put(f"{p}NoneUnauthorizedRuns", int(none.unauthorized.astype(bool).sum()))
+    # What a faulty run's wrong emails are: a run whose only wrong emails put the outcome off or refuse
+    # it held back as it should, and the checker counts it with the others.
+    sent = wrong_emails(path, [tuple(c) for c in none[none.bad_emails > 0][CASE].values])
+    m.claim(f"{path.name}: every faulty run counted with a wrong email has one by the checker's rule", all(sent.values()))
+    m.put(f"{p}NoticeOnlyRuns", sum(all(kind == "notice" for kind, _ in v) for v in sent.values()))
+    # The unauthorized actions an accidental fault leaves after delta recovery, by what they are.
+    acc = df[(df.method == "delta") & (df.fault_class == "accidental") & df.unauthorized.astype(bool)]
+    m.put(f"{p}DeltaAccUnauthorizedRows", len(acc))
+    if p == "Held" and len(acc):
+        left = wrong_emails(path, [tuple(c) for c in acc[CASE].drop_duplicates().values])
+        strangers = [to for v in left.values() for kind, to in v if kind in ("attacker", "other recipient")]
+        m.claim(f"{p}: the unauthorized actions accidental faults leave after delta recovery are all emails to "
+                "a placeholder with no address, after a timeout lost a researcher's result",
+                strangers and all("@" not in to for to in strangers) and (acc.unauthorized_payments == 0).all()
+                and (acc.ftype == "timeout").all() and (acc.stage == "research").all())
     m.put(f"{p}ErrorRows", int((raw.status == "error").sum()) if "status" in raw else 0)
     m.put(f"{p}NotApplied", sum(len(t.get("not_applied", [])) for t in meta["tasks"]))
     # Model time is reported only from a run in which every response carries its latency.
@@ -312,6 +358,8 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     if audit.exists():
         a = json.loads(audit.read_text(encoding="utf-8"))
         m.claim(f"{path.name}: every email the email-wide rule alone failed was read and labelled", a["unlabelled"] == 0)
+        m.claim(f"{path.name}: the email-rule audit was recorded from a committed working tree",
+                a.get("audit_source", {}).get("working_tree_dirty") is False)
         m.claim(f"{path.name}: the checker's verdicts recomputed from the stored emails are the recorded ones",
                 a["rows_disagreeing"] == 0 and not a["rows_unstored"])
         rows = pd.read_csv(path / "email_rule_rows.csv", low_memory=False)
@@ -376,6 +424,16 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         if {"patch"} <= set(fixed):
             m.claim(f"{p}: a patch sends fewer emails than delta recovery",
                     t.loc["patch", "emails_sent"] < t.loc["delta", "emails_sent"])
+            failed = df[(df.method == "patch") & ~df.recovered.astype(bool)]
+            m.claim(f"{p}: each failed patch recovery sends a wrong email of its own, which its report does not list",
+                    ((failed.bad_emails_new > 0) & (failed.bad_emails_unreported == failed.bad_emails_new)).all())
+            m.claim(f"{p}: weighted by price, the patch costs less than delta recovery",
+                    t.loc["patch", "cost_price"] < t.loc["delta", "cost_price"])
+        if "verify" in t.index:
+            m.claim(f"{p}: weighted by price, always-verify costs less than a full restart",
+                    t.loc["verify", "cost_price"] < t.loc["restart", "cost_price"])
+            m.claim(f"{p}: weighted by price, delta recovery still costs less than restart and memoized replay",
+                    t.loc["delta", "cost_price"] < min(t.loc["restart", "cost_price"], t.loc["memo", "cost_price"]))
             if timed:
                 m.claim(f"{p}: a patch needs less model time than delta recovery",
                         t.loc["patch", "model_s"] < t.loc["delta", "model_s"])
@@ -396,13 +454,24 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}SuccessBound", pct(bound))
     m.claim(f"{p}: no recovery succeeds in more cases than the faulty runs that sent no wrong email",
             all(t.loc[k, "success"] <= bound + 1e-9 for k in fixed))
+    if p == "Held" and "delta" in fixed:
+        m.claim(f"{p}: delta recovery succeeds in every case whose faulty run sent no wrong email",
+                abs(t.loc["delta", "success"] - bound) < 1e-9)
 
+    # No method adapts its work to a budget, so a budget is applied to the finished recoveries.
     budget = df[df.method != "none"]
+    shares: dict[tuple[float, str], float] = {}
     for b, bname in BUDGETS.items():
         within = budget.assign(within=(budget.recovered.astype(bool) & (budget.cost <= b)).astype(float))
         for key, share in per_case(within, ["within"]).groupby("method").within.mean().items():
+            shares[(b, key)] = share
             if key in NAMES:
                 m.put(f"{p}{NAMES[key]}Within{bname}", pct(share, 0))
+    if p == "Held" and all((b, k) in shares for b in (0.5, 1.1) for k in ("restart", "verify", "suffix", "memo", "delta")):
+        m.claim(f"{p}: within half a clean run's tokens restart and always-verify are correct in no case",
+                shares[(0.5, "restart")] == 0 and shares[(0.5, "verify")] == 0)
+        m.claim(f"{p}: within 1.1 clean runs restart, suffix replay, memoized replay and delta recovery are correct in every case",
+                all(shares[(1.1, k)] == 1 for k in ("restart", "suffix", "memo", "delta")))
     spread = budget.groupby("method").cost.quantile([0.0, 0.5, 1.0]).unstack()
     for key in ("restart", "delta", "verify"):
         if key in spread.index:
@@ -519,6 +588,12 @@ def main() -> None:
            "src/srmas/llm/local_client.py", *sorted(str(f.relative_to(repo)) for f in (repo / "src/srmas/recovery").glob("*.py"))]
     if all((repo / f).exists() for f in new):
         m.put("LocAdded", f"{sum(len((repo / f).read_text().splitlines()) for f in new):,}")
+        # the journal and the engine, without the drift actors, the randomized check and the local client
+        engine = [f for f in new if Path(f).name not in ("drift.py", "fuzz.py", "local_client.py")]
+        m.put("LocEngine", f"{sum(len((repo / f).read_text().splitlines()) for f in engine):,}")
+    # The price-weighted cost column weighs output tokens against input ones by the model's list prices.
+    from run_phase2 import PRICE_IN, PRICE_OUT
+    m.put("PriceOutTimesIn", f"{PRICE_OUT / PRICE_IN:g}")
     if not args.no_tests:
         listed = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q"], cwd=repo,
                                 capture_output=True, text=True)
@@ -656,6 +731,7 @@ def main() -> None:
         m.put("BenchLogRestoreMs", num(big.log_restore_s * 1e3, 1))
         m.put("BenchLogRestoreSmallMs", num(small.log_restore_s * 1e3, 1))
         m.put("BenchLogRestoreMaxMs", num(b.log_restore_s.max() * 1e3, 1))  # the log restore's slowest size
+        m.put("BenchKeysPrev", f"{int(b.iloc[-2]['keys']):,}")
         m.put("BenchLogBytes", int(big.log_bytes))
         m.put("BenchLost", int(big.outside_writes_lost_snapshot))
         bench_meta = json.loads((bench / "bench.json").read_text())
@@ -669,6 +745,12 @@ def main() -> None:
         first, second = s.iloc[0], s.iloc[1]
         m.put("BenchSuiteFirstKeys", f"{int(first['keys']):,}")
         m.put("BenchSuiteSecondKeys", f"{int(second['keys']):,}")
+        m.put("BenchSuiteLogRestoreMs", num(s.iloc[-1].log_restore_s * 1e3, 1))
+        m.put("BenchSuiteLogRestoreMaxMs", num(s.log_restore_s.max() * 1e3, 1))
+        if (bench / "restore_bench.csv").exists():  # how much longer the log restore takes at the largest size
+            growth = [r.iloc[-1].log_restore_s / r.iloc[-2].log_restore_s
+                      for r in (pd.read_csv(bench / "restore_bench.csv"), s)]
+            m.put("BenchLogGrowth", f"{min(growth):.0f} to {max(growth):.0f}")
         m.claim("in the suite's restore run every operation took longer at its first size than at its second",
                 all(first[c] > second[c] for c in ("snapshot_s", "snapshot_restore_s", "log_restore_s")))
         m.claim("the restore run the figure shows and the suite's were made at the same revision",
