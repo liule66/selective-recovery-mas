@@ -20,7 +20,7 @@ from ..llm.base import make_llm
 from ..tasks.templates import TEMPLATES
 from ..trace.trace import Trace
 from ..workflow.runner import RunResult
-from .engine import METHODS, recover
+from .engine import METHODS, _state_ok, recover
 from .report import format_report
 
 
@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     print(format_report(task, rec, faulty))
     if args.out:
         rec.dump(args.out)
-    return 0 if rec.check["missing_payments"] + rec.check["extra_payments"] + rec.check["kv_wrong"] == 0 else 1
+    return 0 if _state_ok(rec.check) and rec.check["emails_missing"] == 0 else 1
 
 
 if __name__ == "__main__":

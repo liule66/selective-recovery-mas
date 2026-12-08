@@ -180,7 +180,9 @@ $2.51 on the Claude API; Phase 1 spent about $1.05 on it and $0.19 on the campus
 ## Reproduce the Phase 2 numbers (no API key, no cost)
 
 The Claude responses are committed with the results, so every Phase 2 measurement replays from
-them. Use an output directory outside the repository, so each run records a clean working tree:
+them. Run the full suite on macOS, Linux, or WSL on Windows: the timing benchmarks use Unix load
+averages. Choose a fresh output directory outside the repository so the run records a clean
+working tree:
 
 ```bash
 bash experiments/run_phase2_offline.sh /absolute/output/dir
@@ -215,13 +217,18 @@ and recomputes every row with the ones that are correct when read, as labelled b
 The rule itself was not changed after the held-out run. Both committed audits were recorded from a
 clean checkout of the frozen revision (`audit_source` in each `email_rule_audit.json`).
 
-To recover one stored faulty run and read its report, build a cache that holds every response:
+To recover one stored faulty run and read its report, build a cache from the recorded responses:
 
 ```bash
-cp -R results/phase1_haiku_revised/response_cache /tmp/srmas_all
-cp -R results/phase1_haiku_shared_state/response_cache/. results/phase2_dev/response_cache/. /tmp/srmas_all/
-python -m srmas.recovery results/phase2_dev/traces/TASK/FAULT.json --method delta --llm haiku --cache-only --cache-dir /tmp/srmas_all
+cache=$(mktemp -d)
+cp -R results/phase1_haiku_revised/response_cache/. "$cache/"
+cp -R results/phase1_haiku_shared_state/response_cache/. results/phase2_dev/response_cache/. "$cache/"
+python -m srmas.recovery results/phase2_dev/traces/procurement-0/exec.wrong_value.0.json \
+    --method delta --llm haiku --cache-only --cache-dir "$cache"
 ```
+
+An exit status of 0 means the task state is correct and all required emails are present.
+The report lists irreversible effects separately, including earlier wrong emails that remain.
 
 ## Run the live Phase 2 experiments
 
