@@ -5,6 +5,18 @@ exactly the output it returned before. That is what both counterfactual replay a
 selective recovery need: only steps whose inputs changed are re-sampled, so any
 changes in unchanged steps are avoided. Changed prompts can still resample;
 counterfactual comparisons do not remove every stochastic confounder.
+
+A *salt* names an independent sample of the same prompt. Recovery re-executes a unit whose
+prompt the cache already holds, and returning the recorded response would hide re-sampling;
+bypassing the cache would make the measurement impossible to replay. Under `with
+llm.sample("rec0"):` the prompt is sampled afresh the first time and recorded under the salt,
+so every method that re-executes that prompt in sample rec0 sees the same response, and the
+run replays later without a model. Without a salt the key is the Phase 1 key.
+
+A salt can also be bound to another response cache (`sample_dirs`). A call under that salt is
+then answered with what that cache recorded for the same prompt: an independent sample that
+already exists, such as a repeat of the Phase 1 matrix. Nothing is sampled anew, and a prompt
+the other cache never saw is a `CacheMiss`.
 """
 
 from __future__ import annotations
@@ -13,9 +25,10 @@ import hashlib
 import json
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 Oracle = Callable[[], dict[str, Any]]
 
@@ -28,6 +41,9 @@ class LLMResult:
     cached: bool = False
     refused: bool = False
     elapsed_s: float = 0.0
+    # Latency of the model call that produced this response. For a live call it equals
+    # elapsed_s; for a cache hit it is what was recorded then (0 if the record predates it).
+    model_s: float = 0.0
 
 
 @dataclass
@@ -47,6 +63,10 @@ class CacheMiss(RuntimeError):
     """Raised in cache-only mode when a prompt has no recorded response."""
 
 
+class SpendCapReached(RuntimeError):
+    """Raised before a model call once the calls already made have cost the cap."""
+
+
 class LLM:
     """Base class. Subclasses implement `_call`."""
 
@@ -59,25 +79,57 @@ class LLM:
         self.stats = LLMStats()
         # Replay recorded responses only: a miss fails the run instead of calling the model.
         self.cache_only = False
+        self._local = threading.local()
+        self.sample_dirs: dict[str, Path] = {}  # salt -> a cache whose recorded responses stand in for it
+        # Optional spend cap: USD, with the prices per million input and output tokens it is
+        # computed at. Checked before each model call, so the overshoot is at most the calls
+        # already in flight. Cache hits cost nothing.
+        self.cap_usd: float | None = None
+        self.usd_per_mtok: tuple[float, float] = (0.0, 0.0)
+
+    def spent_usd(self) -> float:
+        return (self.stats.live_input_tokens * self.usd_per_mtok[0]
+                + self.stats.live_output_tokens * self.usd_per_mtok[1]) / 1e6
+
+    @contextmanager
+    def sample(self, salt: str | None) -> Iterator[None]:
+        """Calls made inside draw from the independent sample named `salt` (per thread)."""
+        previous = getattr(self._local, "salt", None)
+        self._local.salt = salt
+        try:
+            yield
+        finally:
+            self._local.salt = previous
 
     def complete(self, system: str, user: str, schema: dict[str, Any],
                  oracle: Oracle | None = None, use_cache: bool = True) -> LLMResult:
         started = time.perf_counter()
+        salt = getattr(self._local, "salt", None)
+        borrowed = self.sample_dirs.get(salt) if salt else None
         key = hashlib.sha256(
-            json.dumps([self.name, system, user, schema], sort_keys=True).encode()
+            json.dumps([self.name, system, user, schema] + ([salt] if salt and not borrowed else []),
+                       sort_keys=True).encode()
         ).hexdigest()
         path = self.cache_dir / f"{key}.json" if self.cache_dir and use_cache else None
+        if borrowed is not None:
+            path = Path(borrowed) / f"{key}.json"
+            if not path.exists():
+                raise CacheMiss(f"sample {salt!r} has no recorded response for {key[:12]}")
         if path is not None and path.exists():
             rec = json.loads(path.read_text(encoding="utf-8"))
             with self.stats.lock:
                 self.stats.cache_hits += 1
             return LLMResult(rec["data"], rec["input_tokens"], rec["output_tokens"],
                              cached=True, refused=rec.get("refused", False),
-                             elapsed_s=time.perf_counter() - started)
+                             elapsed_s=time.perf_counter() - started,
+                             model_s=rec.get("elapsed_s", 0.0))
         if self.cache_only:
             raise CacheMiss(f"no recorded response for {key[:12]}")
+        if self.cap_usd is not None and self.spent_usd() >= self.cap_usd:
+            raise SpendCapReached(f"model calls so far cost ${self.spent_usd():.2f}; the cap is ${self.cap_usd:.2f}")
 
         result = self._call(system, user, schema, oracle)
+        result.elapsed_s = result.model_s = time.perf_counter() - started
         with self.stats.lock:
             self.stats.live_calls += 1
             self.stats.live_input_tokens += result.input_tokens
@@ -88,9 +140,9 @@ class LLM:
             tmp.write_text(json.dumps({
                 "data": result.data, "input_tokens": result.input_tokens,
                 "output_tokens": result.output_tokens, "refused": result.refused,
+                "elapsed_s": round(result.model_s, 4),
             }), encoding="utf-8")
             tmp.replace(path)
-        result.elapsed_s = time.perf_counter() - started
         return result
 
     def _call(self, system: str, user: str, schema: dict[str, Any],
@@ -108,4 +160,7 @@ def make_llm(kind: str, cache_dir: str | Path | None = None, **kwargs: Any) -> L
     if kind == "triton":
         from .triton_client import TritonLLM
         return TritonLLM(cache_dir=cache_dir, **kwargs)
+    if kind == "local":
+        from .local_client import LocalLLM
+        return LocalLLM(cache_dir=cache_dir, **kwargs)
     raise ValueError(f"unknown llm {kind!r}")

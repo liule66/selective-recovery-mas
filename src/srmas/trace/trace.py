@@ -37,6 +37,8 @@ class Node:
     verify: dict[str, Any] | None = None
     elapsed_s: float = 0.0
     retry: dict[str, Any] | None = None
+    inputs: dict[str, str] = field(default_factory=dict)  # input fingerprint, by part (fingerprint.py)
+    model_s: float = 0.0  # latency of the model call behind this result, also when it is replayed
 
     @property
     def tokens(self) -> int:
