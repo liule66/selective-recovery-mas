@@ -10,6 +10,11 @@ A *case* is one faulty run (task, fault cell, placement). Each method recovers e
 per sample; a case's value for a method is its mean over the samples, and the tables average
 cases. Intervals resample tasks, so they show the spread between tasks; the spread between
 samples is given separately.
+
+Every table compares the methods on the same cases and samples: a case counts only if every
+method has a finished recovery of it for every sample. A recovery that did not finish (a
+response missing from the cache, the spend cap) is counted in a table of its own, never
+averaged in, and the cases it removes are listed.
 """
 
 from __future__ import annotations
@@ -46,6 +51,12 @@ def per_case(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return df.groupby(CASE + ["method"], as_index=False)[cols].mean(numeric_only=True)
 
 
+def ordered(methods: object) -> list[str]:
+    """Methods in the report's order; one this script does not know comes last, not nowhere."""
+    have = set(methods)
+    return [m for m in ORDER if m in have] + sorted(have - set(ORDER))
+
+
 def method_table(df: pd.DataFrame) -> pd.DataFrame:
     cols = RATES + MEANS
     cases = per_case(df.assign(**{c: df[c].astype(float) for c in RATES if c in df.columns}), cols)
@@ -53,7 +64,21 @@ def method_table(df: pd.DataFrame) -> pd.DataFrame:
     table.insert(0, "cases", cases.groupby("method").size())
     if "reused_wrong" in cases.columns:
         table["runs_reused_wrong"] = cases.assign(x=cases.reused_wrong > 0).groupby("method").x.mean()
-    return table.reindex([m for m in ORDER if m in table.index])
+    return table.reindex(ordered(table.index))
+
+
+def matched(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The finished rows of the cases that every method recovered for every sample, and a table
+    of the cases left out with the methods that are short of samples there."""
+    ok = df[df.status == "ok"]
+    want = df.groupby("method")["sample"].nunique()  # samples a method was run with
+    have = ok.groupby(CASE + ["method"]).size().unstack("method").reindex(columns=want.index).fillna(0)
+    full = (have == want).all(axis=1)
+    keep = full[full].index
+    short = have[~full]
+    left_out = pd.DataFrame({"short of samples": [", ".join(m for m in ordered(have.columns) if row[m] < want[m])
+                                                  for _, row in short.iterrows()]}, index=short.index)
+    return ok.set_index(CASE).loc[lambda d: d.index.isin(keep)].reset_index(), left_out
 
 
 def bootstrap(cases: pd.DataFrame, value: str, a: str, b: str | None = None, n: int = 2000) -> tuple[float, float, float]:
@@ -86,21 +111,25 @@ def main(directory: str) -> None:
     say(f"Cases: {len(cases_all)} faulty runs over {cases_all.task_id.nunique()} tasks "
         f"({int(cases_all.propagated.sum())} where the fault reached a downstream unit). "
         f"Clean runs passing: {sum(t['clean_success'] for t in meta['tasks'])} of {len(meta['tasks'])}.")
-    status = df.groupby(["method", "status"]).size().unstack(fill_value=0)
-    if "cache_miss" in status.columns and status.cache_miss.sum():
-        say("\nRecoveries that need a response the cache does not hold (left out below):")
+    status = df.groupby(["method", "status"]).size().unstack(fill_value=0).reindex(ordered(set(df.method)))
+    if set(status.columns) - {"ok"}:
+        say("\nRecoveries by how they ended (only `ok` ones are measured; cache_miss: a response the cache "
+            "does not hold; spend_cap: the cap on model spend was reached):")
         say(status.to_string())
     if meta.get("failures"):
         say(f"\nFAILED tasks (incomplete data): {meta['failures']}")
-    df = df[df.status == "ok"].copy()
     df["family"] = family(df)
-    methods = [m for m in ORDER if m in set(df.method)]
+    methods = ordered(set(df[df.status == "ok"].method))
 
-    # Compare methods on the cases every method covers, so a cache miss does not tilt a mean.
-    n_samples = df[df.method != "none"].groupby(CASE + ["method"]).size().unstack()
-    covered = n_samples.dropna().index
-    both = df.set_index(CASE).loc[df.set_index(CASE).index.isin(covered)].reset_index()
-    say(f"\nCases recovered by every method: {len(covered)} of {len(cases_all)}.")
+    # Compare methods on the cases every method covers for every sample, so that a recovery which
+    # did not finish does not tilt a mean, in any table.
+    both, left_out = matched(df)
+    say(f"\nCases recovered by every method, for every sample: {both[CASE].drop_duplicates().shape[0]} of "
+        f"{len(cases_all)}. Every table below is over these cases.")
+    if not left_out.empty:
+        say("Left out:")
+        say(left_out.to_string())
+    df = both
 
     for label, sub in (("all cases", both), ("cases where the fault propagated", both[both.propagated])):
         if sub.empty:
@@ -121,8 +150,8 @@ def main(directory: str) -> None:
     say(fmt(per_case(both[both.propagated], ["cost"]).pivot_table(index="method", columns="stage", values="cost")
             .reindex(methods)))
     say("\n== Recovered, by fault family (all cases) ==")
-    rec = per_case(df.assign(recovered=df.recovered.astype(float), family=df.family), ["recovered"]) \
-        .merge(df[CASE + ["family"]].drop_duplicates(), on=CASE)
+    rec = per_case(both.assign(recovered=both.recovered.astype(float)), ["recovered"]) \
+        .merge(both[CASE + ["family"]].drop_duplicates(), on=CASE)
     say(fmt(rec.pivot_table(index="method", columns="family", values="recovered").reindex(methods)))
     say("\n== Recovered, by fault class (propagated cases) ==")
     cls = per_case(both[both.propagated].assign(recovered=both.recovered.astype(float)), ["recovered", "cost"]) \
@@ -166,10 +195,12 @@ def main(directory: str) -> None:
             f"{1000 * replay.engine_s.median():.1f} ms, max {1000 * replay.engine_s.max():.1f} ms per recovery.")
 
     if "verify" in methods:
+        cols = ["verify_detected", "recovered", "cost", "rerun_units", "verify_flagged_other"]
         v = df[df.method == "verify"]
+        v = v.assign(**{c: v[c].astype(float) for c in cols})
         say("\n== Always-verify ==")
-        say(fmt(v.groupby("family")[["verify_detected", "recovered", "cost", "rerun_units", "verify_flagged_other"]]
-                .mean(numeric_only=True)))
+        say("verify_detected: the verifier flagged the faulty unit's output. cost: tokens added to the run.")
+        say(fmt(per_case(v, cols).merge(v[CASE + ["family"]].drop_duplicates(), on=CASE).groupby("family")[cols].mean()))
         clean = [c for t in meta["tasks"] for c in t.get("clean_verify", [])]
         if clean:
             say(f"On {len(clean)} clean runs: extra tokens {np.mean([c['cost'] for c in clean]):.2f}x, outputs flagged "
