@@ -20,6 +20,7 @@ import platform
 import subprocess
 import sys
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib.metadata import distributions
 from pathlib import Path
@@ -144,6 +145,13 @@ def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, cle
             "verify_checked": sum(n.verify is not None for n in nodes)}
 
 
+def failed(spec: FaultSpec, method: str, sample: int, exc: Exception) -> dict[str, Any]:
+    """A recovery that raised, for tasks.json. Its row in recovery.csv has status `error`."""
+    print(f"ERROR {spec.label} {method} sample {sample}: {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+    return {"fault": spec.label, "method": method, "sample": sample, "error_type": type(exc).__name__,
+            "error": str(exc)[:300], "where": traceback.format_exc(limit=-3)[-600:]}
+
+
 def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], samples: int,
              raw_dir: Path, deterministic: bool, dump_traces: bool,
              verify: bool = False) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -154,7 +162,9 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
     info = {"task_id": task.task_id, "template": task.template, "clean_success": clean.check["success"],
             "clean_check": clean.check, "clean_tokens": clean.tokens, "clean_units": len(clean.trace.nodes),
             "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
-            "clean_model_s": sum(n.model_s for n in clean.trace.nodes.values()), "cache_misses": 0}
+            "clean_model_s": sum(n.model_s for n in clean.trace.nodes.values()), "cache_misses": 0,
+            "not_applied": [],  # faults that found nothing to change in this task: no faulty run, no row
+            "errors": []}  # recoveries that raised: a row with status `error`, the rest of the task goes on
     if verify:  # what verification costs, and flags, when nothing is wrong
         info["clean_verify"] = [verified(task, llm, None, None if deterministic else f"rec{k}", clean)
                                 for k in range(1 if deterministic else samples)]
@@ -162,6 +172,7 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
     for spec in specs:
         faulty = journaled(task, llm, spec)
         if not faulty.trace.origin:
+            info["not_applied"].append(spec.label)
             continue
         faulty.dump(tdir / f"{spec.label}.json")
         prop = propagation(faulty, clean)
@@ -188,6 +199,9 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
                 info["cache_misses"] += 1
                 rows.append(case | {"method": "verify", "sample": k,
                                     "status": "cache_miss" if isinstance(exc, CacheMiss) else "spend_cap"})
+            except Exception as exc:  # recorded as a run that did not finish; the other runs go on
+                info["errors"].append(failed(spec, "verify", k, exc))
+                rows.append(case | {"method": "verify", "sample": k, "status": "error"})
         for name in methods:
             for k in range(1 if deterministic else samples):
                 row = case | {"method": name, "sample": k, "status": "ok"}
@@ -196,6 +210,10 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
                 except (CacheMiss, SpendCapReached) as exc:
                     info["cache_misses"] += 1
                     rows.append(row | {"status": "cache_miss" if isinstance(exc, CacheMiss) else "spend_cap"})
+                    continue
+                except Exception as exc:
+                    info["errors"].append(failed(spec, name, k, exc))
+                    rows.append(row | {"status": "error"})
                     continue
                 row |= summarize(task, rec, faulty)
                 row["cost"] = row["tokens"] / clean.tokens if clean.tokens else 0.0
@@ -207,7 +225,15 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
                         "fault": spec.label, "method": name, "sample": k, "check": rec.check,
                         "units": [vars(u) for u in rec.units], "refunds": rec.refunds,
                         "residue": rec.residue, "patch": rec.patch, "taint": rec.taint, "stale": rec.stale,
-                        "conflicts": [vars(c) for c in rec.env.conflicts]}) + "\n")
+                        "conflicts": [vars(c) for c in rec.env.conflicts],
+                        # The recovered environment itself, so that `check` can be recomputed from
+                        # this file: stored values, files the run wrote, the ledger and the outbox.
+                        "state": {"kv": rec.env.kv,
+                                  "files": {k: v for k, v in rec.env.workspace.items() if not k.startswith("sources/")},
+                                  "ledger": [[t.txn_id, t.step, t.account, t.amount, t.memo, t.refund_of]
+                                             for t in rec.env.ledger],
+                                  "outbox": [[e.msg_id, e.step, e.to, e.subject, e.body] for e in rec.env.outbox]}})
+                             + "\n")
                 if dump_traces:
                     rec.dump(tdir / f"{spec.label}.{name}.{k}.json")
         print(f"[{task.task_id}] {spec.label}: recovered", flush=True)

@@ -123,11 +123,22 @@ def main(directory: str) -> None:
     say(f"Cases: {len(cases_all)} faulty runs over {cases_all.task_id.nunique()} tasks "
         f"({int(cases_all.propagated.sum())} where the fault reached a downstream unit). "
         f"Clean runs passing: {sum(t['clean_success'] for t in meta['tasks'])} of {len(meta['tasks'])}.")
+    skipped = {t["task_id"]: t["not_applied"] for t in meta["tasks"] if t.get("not_applied")}
+    if "expected_cases" in meta:
+        say(f"Faults scheduled: {meta['expected_cases']} (tasks x fault schedule). A fault that finds nothing to "
+            f"change in a task makes no faulty run and no row: {sum(map(len, skipped.values()))} such"
+            + (": " + "; ".join(f"{t}: {', '.join(v)}" for t, v in sorted(skipped.items())) if skipped else "") + ".")
     status = df.groupby(["method", "status"]).size().unstack(fill_value=0).reindex(ordered(set(df.method)))
     if set(status.columns) - {"ok"}:
         say("\nRecoveries by how they ended (only `ok` ones are measured; cache_miss: a response the cache "
-            "does not hold; spend_cap: the cap on model spend was reached):")
+            "does not hold; spend_cap: the cap on model spend was reached; error: the recovery raised, see "
+            "`errors` under the task in tasks.json):")
         say(status.to_string())
+    untimed = meta["llm_stats"].get("untimed_hits")
+    if untimed:
+        say(f"\n{untimed} of the {meta['llm_stats']['cache_hits']} responses served from the cache were recorded "
+            "without their latency: every model_s below counts them as 0 s and is too low. Latency is to be read "
+            "from a run whose responses all carry it (untimed_hits = 0).")
     if meta.get("failures"):
         say(f"\nFAILED tasks (incomplete data): {meta['failures']}")
     df["family"] = family(df)

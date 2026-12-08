@@ -32,6 +32,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import pandas as pd  # noqa: E402
 
+from run_phase2 import source_identity  # noqa: E402  (the script's directory is on the path)
+
 from srmas.env.sqlite_store import SqliteStore  # noqa: E402
 
 RUN_WRITERS = [f"exec:s{i}" for i in range(1, 11)]
@@ -113,7 +115,7 @@ def main() -> None:
     pd.DataFrame(rows).to_csv(out / "restore_bench.csv", index=False)
     (out / "bench.json").write_text(json.dumps({
         "config": vars(args), "python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
-        "machine": platform.machine(), "system": platform.platform(),
+        "machine": platform.machine(), "system": platform.platform(), **source_identity(),
         "run_writes": len(RUN_WRITERS)}, indent=1), encoding="utf-8")
 
 

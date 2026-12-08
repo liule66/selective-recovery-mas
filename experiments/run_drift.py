@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import sys
 import time
 from pathlib import Path
@@ -38,6 +39,7 @@ from srmas.faults.injector import ADVERSARIAL, fault_matrix, state_matrix, timeo
 from srmas.llm.base import make_llm  # noqa: E402
 from srmas.recovery.drift import Drift, apply_drift, drift_outcome, snapshot_restart  # noqa: E402
 from srmas.recovery.engine import recover  # noqa: E402
+from run_phase2 import PRICES, source_identity  # noqa: E402  (the script's directory is on the path)
 from srmas.tasks.templates import make_suite  # noqa: E402
 from srmas.workflow.runner import RunResult, run_workflow  # noqa: E402
 
@@ -53,6 +55,8 @@ def main() -> None:
                     help="also lose a unit's result: a lost payment is one the ledger's reader did not see")
     ap.add_argument("--cache-dir", default="")
     ap.add_argument("--cache-only", action="store_true")
+    ap.add_argument("--cap-usd", type=float, default=None,
+                    help="stop when the model calls made here reach this cost at list prices")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -62,6 +66,10 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     llm = make_llm(args.llm, cache_dir=Path(args.cache_dir) if args.cache_dir else out / "response_cache")
     llm.cache_only = args.cache_only
+    if args.cap_usd is not None:
+        if args.llm not in PRICES:
+            ap.error(f"--cap-usd needs known prices; they are set for: {', '.join(PRICES)}")
+        llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[args.llm]
     fault_seeds = tuple(int(s) for s in args.fault_seeds.split(","))
     specs = fault_matrix(fault_seeds) + state_matrix(fault_seeds) + (timeout_matrix(fault_seeds) if args.timeouts else [])
     overlaps = [float(x) for x in args.overlaps.split(",")]
@@ -97,6 +105,8 @@ def main() -> None:
     df.to_csv(out / "drift.csv", index=False)
     (out / "tasks.json").write_text(json.dumps({
         "llm": llm.name, "config": vars(args), "llm_stats": llm.stats.as_dict(),
+        "spent_usd_at_list_prices": round(llm.spent_usd(), 4) if args.cap_usd is not None else None,
+        "python": platform.python_version(), **source_identity(),
         "elapsed_s": round(time.time() - t0, 1), "cases": len(df) // 3}, indent=1), encoding="utf-8")
     counts = ["outside_writes", "independent_lost", "source_edit_lost", "source_edit_listed", "overlap_writes",
               "overlap_overwritten",

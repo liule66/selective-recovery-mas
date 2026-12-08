@@ -18,6 +18,7 @@ Directories read (each is optional):
   phase2_drift               run_drift.py
   phase2_restore_bench       bench_restore.py
   phase2_tracking_bench      bench_tracking.py
+  phase2_cold_bench          bench_cold.py, on stored runs of the development replay
   phase2_fuzz                fuzz_recovery.py at the frozen revision
   phase2_fuzz_before         the same check run on the engine as it was before the reviews
 
@@ -70,9 +71,16 @@ def num(x: float, digits: int = 2) -> str:
 
 
 def pct(x: float, digits: int = 1) -> str:
-    """A share as a percentage; a whole number of percent is written without decimals."""
-    value = round(100 * x, digits)
-    return f"{value:.0f}\\%" if value == round(value) else f"{value:.{digits}f}\\%"
+    """A share as a percentage; a whole number of percent is written without decimals.
+
+    Only a share of exactly 0 or 1 is written as 0% or 100%: one that rounds there gets the
+    decimals that show it is not, so "100%" in the report always means every case.
+    """
+    for places in range(digits, 7):
+        value = round(100 * x, places)
+        if (value != 0 or x == 0) and (value != 100 or x == 1):
+            break
+    return f"{value:.0f}\\%" if value == round(value) else f"{value:.{places}f}\\%"
 
 
 def signed(x: float, digits: int = 2) -> str:
@@ -113,6 +121,10 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
     m.put(f"{p}NoneUnauthorizedRuns", int(none.unauthorized.astype(bool).sum()))
+    m.put(f"{p}ErrorRows", int((raw.status == "error").sum()) if "status" in raw else 0)
+    m.put(f"{p}NotApplied", sum(len(t.get("not_applied", [])) for t in meta["tasks"]))
+    # Model time is reported only from a run in which every response carries its latency.
+    timed = meta["llm_stats"].get("untimed_hits") == 0
     served = meta["llm_stats"].get("served_by") or {}
     if served:  # the model the provider says answered the calls made in this run
         m.put(f"{p}ServedBy", ", ".join(sorted(served)).replace("_", r"\_"))
@@ -135,7 +147,8 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             m.put(f"{q}Units", num(r.rerun_units, 1))
             m.put(f"{q}Refunds", num(r.refunds))
             m.put(f"{q}Emails", num(r.emails_sent))
-            m.put(f"{q}Latency", num(r.model_s, 1))
+            if timed:
+                m.put(f"{q}Latency", num(r.model_s, 1))
             m.put(f"{q}WrongEmails", num(r.bad_emails))
             if key == "none":
                 continue
@@ -153,7 +166,7 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     cases = per_case(df.assign(recovered=df.recovered.astype(float)),
                      ["recovered", "cost", "cost_price", "refunds", "emails_sent", "emails_again", "model_s"])
     labels = (("cost", "Cost"), ("cost_price", "Price"), ("refunds", "Refunds"), ("emails_sent", "Emails"),
-              ("emails_again", "EmailsAgain"), ("model_s", "Latency"))
+              ("emails_again", "EmailsAgain")) + ((("model_s", "Latency"),) if timed else ())
     for a, b in (("delta", "restart"), ("delta", "suffix"), ("delta", "memo"), ("delta", "message"), ("patch", "delta")):
         if {a, b} <= set(cases.method):
             for value, label in labels:
@@ -192,6 +205,10 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         for key in ("none", "verify", "message", "fact", "fact-unit", "memo", "delta", "patch"):
             if key in by_family.index:
                 m.put(f"{p}{fname}{NAMES[key]}Recovered", pct(by_family.loc[key, fam]))
+
+    elsewhere = rec[(rec.method == "verify") & (rec.family != "source document")]
+    if not elsewhere.empty:  # the verifier's row is its result on source faults and on the rest
+        m.put(f"{p}NonSourceVerifyRecovered", pct(elsewhere.recovered.mean()))
 
     v = df[df.method == "verify"]
     if not v.empty:
@@ -273,7 +290,10 @@ def main() -> None:
     first = root / "phase2_dev_first"
     if (first / "recovery.csv").exists():
         df = pd.read_csv(first / "recovery.csv", low_memory=False)
-        patch = df[(df.method == "patch") & (df.status == "ok")]
+        # At that revision the method named `delta` was the plan patch; pinning came after this run.
+        patch = df[(df.method == "delta") & (df.status == "ok")]
+        if patch.empty or "patch" in set(df.method):
+            sys.exit(f"{first}: expected the run made before the patch got its own name")
         m.put("PatchFirstTotal", f"{len(patch):,}")
         m.put("PatchFirstFailed", int((~patch.recovered.astype(bool)).sum()))
         m.put("PatchFirstRevision", json.loads((first / "tasks.json").read_text())["code_revision"][:7])
@@ -332,6 +352,9 @@ def main() -> None:
         m.put("DriftExtraReports", int(by.loc["journal", "reports_outside_reference"]))
         m.put("DriftSourceEditListed", int(by.loc["journal", "source_edit_listed"]))
         m.put("DriftSourceEdits", len(top) // 3)
+        m.put("DriftSnapshotUnits", num(top[top.strategy == "snapshot"].rerun_units.mean(), 1))
+        m.put("DriftJournalUnits", num(top[top.strategy == "journal"].rerun_units.mean(), 1))
+        m.put("DriftMethod", json.loads((drift / "tasks.json").read_text())["config"]["method"])
         ok = d.assign(ok=d.payments_ok & d.files_ok & (d.kv_wrong_own == 0) & (d.emails_missing == 0))
         m.put("DriftWorkflowOk", f"{int(ok.ok.sum()):,}")
         m.put("DriftRecoveries", f"{len(d):,}")
@@ -355,6 +378,15 @@ def main() -> None:
         m.put("TrackAddedMaxMs", num(t["max_added_ms_per_run"], 1))
         m.put("TrackAddedUsPerUnit", num(t["median_added_us_per_unit"], 0))
         m.put("TrackRepeats", t["config"]["repeats"])
+
+    cold = root / "phase2_cold_bench" / "cold_bench.json"
+    if cold.exists():
+        c = json.loads(cold.read_text())
+        m.put("ColdMs", num(c["median_cold_ms"], 0))
+        m.put("ColdStartupMs", num(c["median_startup_ms"], 0))
+        m.put("ColdSteadyMs", num(c["median_steady_ms"], 1))
+        m.put("ColdRuns", len(c["runs"]))
+        m.put("ColdSame", c["same_as_recorded"])
 
     # ---- the randomized check: recoveries of random tasks against a fault-free run
     for key, prefix in (("phase2_fuzz", "Fuzz"), ("phase2_fuzz_before", "FuzzBefore")):

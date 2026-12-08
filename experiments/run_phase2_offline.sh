@@ -1,28 +1,42 @@
 #!/usr/bin/env bash
-# Everything in Phase 2 that needs no model call: it replays the Claude responses committed in
-# Phase 1. No API key, no cost. About half an hour on a laptop, most of it the randomized check
+# Every Phase 2 measurement, without a model call: it replays recorded Claude responses.
+# No API key, no cost. About forty minutes on a laptop, most of it the randomized check
 # (FUZZ_SEEDS=0:25 checks a tenth of the random tasks in about three minutes).
 #
 #     bash experiments/run_phase2_offline.sh /absolute/output/dir
 #
+# From the responses committed in Phase 1:
 #   deterministic   every method on the development matrix; a re-executed call returns the
 #                   response recorded for its prompt (the model is treated as repeating itself)
 #   borrowed        the same, but a re-executed call returns what an independent Phase 1 sample
 #                   of the matrix recorded for that prompt: real re-sampling, nothing sampled anew
-#   drift           recovery after outside actors have written: snapshot against write log
+# With no model at all:
 #   restore_bench   write-log restore against whole-database snapshot, by database size
 #   tracking_bench  what the journal and the fingerprints add to the time of a run
+#   cold_bench      a recovery started on its own (python -m srmas.recovery) against one in a
+#                   running process, on stored runs of the dev step (after it)
 #   fuzz            randomized differential check of recovery on generated plans (mock model)
+# From the responses the live runs recorded (run_phase2_live.sh; committed under
+# results/phase2_dev and results/phase2_heldout, or DEV_CACHE / HELD_CACHE):
+#   dev             the development run: every method and always-verify, three samples
+#   drift           recovery after outside actors have written: snapshot against write log
+#   heldout         the held-out run (task seeds 2-3)
+# A step whose responses are not there is skipped and named.
 #
-# The patch method asks the planner for a patch, a prompt Phase 1 never issued, so its rows are
-# recorded as cache_miss here, and so are the recoveries that re-execute a pinned step with new
-# facts; they come from the live runs (run_phase2_live.sh).
+# The first two steps leave out the methods that pin a plan or patch it: they issue prompts
+# Phase 1 never did, and a method that cannot finish a case takes the case out of every table.
+# They are measured in the dev step.
 # Keep the output directory outside the repository so each run records a clean working tree.
 set -u
 cd "$(dirname "$0")/.."
 OUT=${1:?usage: run_phase2_offline.sh /absolute/output/dir}
 FIRST=results/phase1_haiku_revised/response_cache
-METHODS=restart,suffix,stage,message,fact,fact-unit,memo,delta,patch,restart+reconcile,message+reconcile,fact+reconcile
+DEV_CACHE=${DEV_CACHE:-results/phase2_dev/response_cache}
+HELD_CACHE=${HELD_CACHE:-results/phase2_heldout/response_cache}
+METHODS=restart,suffix,stage,message,fact,fact-unit,memo,restart+reconcile,message+reconcile,fact+reconcile
+LIVE_METHODS=restart,suffix,message,fact,fact-unit,memo,delta,patch,patch-unchecked,delta-naive,restart+reconcile
+FAULTS="--shared-state --timeouts --source-faults"
+analyse=(deterministic borrowed)
 failed=0
 
 step() {  # name, then the command
@@ -41,13 +55,34 @@ step deterministic python experiments/run_phase2.py --llm haiku --cache-only --c
     --deterministic --shared-state --methods "$METHODS" --workers 8 --out "$OUT/deterministic"
 step borrowed python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" \
     --resample-from results/phase1_haiku_repeat1/response_cache,results/phase1_haiku_repeat2/response_cache \
-    --methods restart,suffix,message,fact,memo,delta --workers 8 --out "$OUT/borrowed"
-step drift python experiments/run_drift.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" --timeouts \
-    --out "$OUT/drift"
+    --methods restart,suffix,message,fact,memo --workers 8 --out "$OUT/borrowed"
+# The two timings run one at a time, before anything that uses several cores.
 step restore_bench python experiments/bench_restore.py --sizes 100,1000,10000,100000,1000000 --out "$OUT/restore_bench"
 step tracking_bench python experiments/bench_tracking.py --out "$OUT/tracking_bench"
+
+# The Phase 2 responses join the cache only now: the two replays above are of Phase 1's alone.
+if [ -d "$DEV_CACHE" ]; then
+    cp "$DEV_CACHE"/*.json "$OUT/dev_cache/"
+    step dev python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" $FAULTS \
+        --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/dev"
+    # A timing, so on its own: a recovery started as a new process against one in a running process.
+    step cold_bench python experiments/bench_cold.py --run-dir "$OUT/dev" --cache-dir "$OUT/dev_cache" \
+        --out "$OUT/cold_bench"
+    step drift python experiments/run_drift.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" \
+        --method delta --timeouts --out "$OUT/drift"
+    analyse+=(dev)
+else
+    echo "=== dev, drift: skipped, no responses at $DEV_CACHE ==="
+fi
+if [ -d "$HELD_CACHE" ]; then
+    step heldout python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$HELD_CACHE" \
+        --task-seeds 2,3 $FAULTS --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/heldout"
+    analyse+=(heldout)
+else
+    echo "=== heldout: skipped, no responses at $HELD_CACHE ==="
+fi
 step fuzz python experiments/fuzz_recovery.py --seeds "${FUZZ_SEEDS:-0:250}" --out "$OUT/fuzz"
-for d in deterministic borrowed; do
+for d in "${analyse[@]}"; do
     step "analysis:$d" python experiments/phase2_analysis.py "$OUT/$d" > /dev/null
 done
 rm -rf "$OUT/dev_cache"

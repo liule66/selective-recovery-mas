@@ -31,6 +31,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import pandas as pd  # noqa: E402
 
+from run_phase2 import source_identity  # noqa: E402  (the script's directory is on the path)
+
 from srmas.env.environment import Environment  # noqa: E402
 from srmas.env.journal import JournaledEnvironment  # noqa: E402
 from srmas.llm.mock import MockLLM  # noqa: E402
@@ -91,7 +93,7 @@ def main() -> None:
     df.to_csv(out / "tracking_bench.csv", index=False)
     (out / "bench.json").write_text(json.dumps({
         "config": vars(args), "python": platform.python_version(), "machine": platform.machine(),
-        "system": platform.platform(),
+        "system": platform.platform(), **source_identity(),
         "median_added_ms_per_run": float(df.tracking_added_ms.median()),
         "max_added_ms_per_run": float(df.tracking_added_ms.max()),
         "median_added_us_per_unit": float((1000 * df.tracking_added_ms / df.units).median())}, indent=1),
