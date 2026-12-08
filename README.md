@@ -15,7 +15,7 @@ what it cannot undo, and stays correct after outside actors have changed the sha
 faults, stored-value corruption, timeouts, source faults), the baselines, the experiments after the
 environment has moved on, and the final report. The held-out task seeds were run once, live, at the
 frozen revision `d68ef5d`; every other Phase 2 result was produced at the same revision, except
-three directories from earlier revisions that the report cites in its account of what did not work
+two directories from earlier revisions that the report cites in its account of what did not work
 (listed under [Reproduce the Phase 2 numbers](#reproduce-the-phase-2-numbers-no-api-key-no-cost)).
 
 - Final report: [report/final/main.pdf](report/final/main.pdf) (source: [main.tex](report/final/main.tex)).
@@ -40,8 +40,8 @@ makes four passes:
    the journal, no model call) or is executed again.
 4. **Reconcile** compares each re-executed call with the call it replaces and changes the world
    only by the difference: a changed value replaces the old version, a changed payment is refunded
-   and made again, and a changed email is sent as a correction while the earlier one is reported as
-   irreversible.
+   and made again, and a changed email is sent again, without reference to the earlier one, which
+   the report lists as irreversible.
 
 Every method is a setting of the same engine, so methods share state handling, accounting and the
 faulty run they start from:
@@ -154,9 +154,9 @@ before the workflow acts on it.
   instantly, recording both adds 0.2 ms to a run. At 1,000,000 keys in SQLite, restoring a
   full-copy snapshot takes 1,450 ms; withdrawing a run from the write log takes at most 5.7 ms at
   every size in the benchmark's own run (in the offline suite's run, 6.6 ms at 1,000,000 keys and
-  19.4 ms at its slow first size). The store keeps every version and never compacts, so the log
-  grows with the writes. A copy-on-write snapshot would grow with the blocks a run changed, and
-  would still lose the later writes of others.
+  19.4 ms at its slow first size). The store keeps every version and never compacts. A
+  copy-on-write snapshot (not measured) would grow with the blocks a run changed, and would still
+  lose the later writes of others.
 - **Randomized check.** At the frozen revision the recovered state matches a fault-free run in all
   485,730 recoveries of 250 generated tasks; the engine as it stood before the second review
   differs in 160,734.
@@ -179,7 +179,8 @@ bash experiments/run_phase2_offline.sh /absolute/output/dir
 ```
 
 The script lists its steps; the randomized check takes most of the time
-(`FUZZ_SEEDS=0:25` runs a tenth of it; `WORKERS`, default 8, sets the processes of the replay steps). Each output directory corresponds to a committed one:
+(`FUZZ_SEEDS=0:25` runs a tenth of it; `WORKERS`, default 8, sets the worker threads of the four
+`run_phase2.py` replays: `deterministic`, `borrowed`, `dev` and `heldout`). Each output directory corresponds to a committed one:
 `dev`, `heldout`, `drift`, `cold_bench`, `tracking_bench` and `fuzz` to `results/phase2_<name>`,
 `restore_bench` to `results/phase2_restore_bench_suite`, and `deterministic` and `borrowed` to
 `results/phase2_dev_<name>`. In the suite's run of the restore benchmark every operation took
@@ -191,11 +192,12 @@ committed live run's rows (for the committed run it does, on every row, timing a
 `tasks.json` also holds the live calls, retries and cost, with two exceptions in general: a call the spend cap stopped is a missing response
 in the replay (status `cache_miss`, not `spend_cap`), and a call that failed live on an API error
 can be answered in the replay when a later call recorded the same prompt, so a faulty run or a
-recovery that failed live can finish there. Compare the two on the cases both finished. Three committed directories come from earlier revisions and are cited in
+recovery that failed live can finish there. Compare the two on the cases both finished. Two committed directories come from earlier revisions and are cited in
 the report's account of what did not work: `phase2_dev_first` (the first full run, with the plan
-patch as the mechanism), `phase2_dev_wording` (a step's wording counted as data) and
-`phase2_fuzz_before` (the randomized check run on the engine as it stood before the second review,
-revision ae813f3); each `tasks.json` records its revision.
+patch as the mechanism) and `phase2_dev_wording` (a step's wording counted as data); each
+`tasks.json` records its revision. `phase2_fuzz_before` is the randomized check, run at the frozen
+revision, of the engine as it stood before the second review (revision ae813f3); its
+`summary.json` records both revisions.
 
 The checker fails an email that puts off or doubts an outcome in any sentence, even one that states
 every required value plainly elsewhere. `experiments/audit_email_rule.py RUN_DIR --cache CACHE`

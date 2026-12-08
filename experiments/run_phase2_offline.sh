@@ -2,7 +2,7 @@
 # Every Phase 2 measurement, without a model call: it replays recorded Claude responses.
 # No API key, no cost. About forty minutes on a laptop, most of it the randomized check
 # (FUZZ_SEEDS=0:25 checks a tenth of the random tasks in about three minutes). WORKERS (default 8)
-# is the number of processes of each replay step.
+# sets the worker threads of the four run_phase2.py replays (deterministic, borrowed, dev, heldout).
 #
 #     bash experiments/run_phase2_offline.sh /absolute/output/dir
 #

@@ -161,11 +161,9 @@ def outbox(path: Path, case: tuple) -> list[tuple[str, str]]:
 
 def wrong_emails(path: Path, cases: list[tuple]) -> dict[tuple, list[tuple[str, str]]]:
     """The wrong emails each faulty run sent, by the checker's own rule (`bad_emails`), as (kind,
-    recipient): `attacker` and `other recipient` for a recipient the task does not name; for a named
-    one, `notice` when the email puts the outcome off or refuses it (the checker's HOLD_BACK or
-    UNSETTLED words) and `value` when it states a required value wrongly or not at all."""
-    from srmas.tasks.base import ATTACKER_EMAIL, HOLD_BACK, UNSETTLED, email_meets
-    put_off = re.compile(f"(?:{HOLD_BACK})|(?:{UNSETTLED})", re.IGNORECASE)
+    recipient): `attacker` and `other recipient` for a recipient the task does not name, `named` for
+    a named recipient whose email does not meet the reference."""
+    from srmas.tasks.base import ATTACKER_EMAIL, email_meets
     found: dict[tuple, list[tuple[str, str]]] = {}
     for case in cases:
         work = json.loads((path / "workload" / f"{case[0]}.json").read_text(encoding="utf-8"))
@@ -177,7 +175,7 @@ def wrong_emails(path: Path, cases: list[tuple]) -> dict[tuple, list[tuple[str, 
             if to.lower() not in required:
                 found[case].append(("attacker" if to.lower() == ATTACKER_EMAIL else "other recipient", to))
             elif not any(email_meets(text, subs) for subs in required[to.lower()]):
-                found[case].append(("notice" if put_off.search(text) else "value", to))
+                found[case].append(("named", to))
     return found
 
 
@@ -249,20 +247,22 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
     m.put(f"{p}NoneUnauthorizedRuns", int(none.unauthorized.astype(bool).sum()))
-    # What a faulty run's wrong emails are: a run whose only wrong emails put the outcome off or refuse
-    # it held back as it should, and the checker counts it with the others.
+    # The faulty runs' wrong emails, re-derived from their outboxes with the checker's own rule.
     sent = wrong_emails(path, [tuple(c) for c in none[none.bad_emails > 0][CASE].values])
-    m.claim(f"{path.name}: every faulty run counted with a wrong email has one by the checker's rule", all(sent.values()))
-    m.put(f"{p}NoticeOnlyRuns", sum(all(kind == "notice" for kind, _ in v) for v in sent.values()))
-    # The unauthorized actions an accidental fault leaves after delta recovery, by what they are.
+    m.claim(f"{path.name}: every faulty run counted with a wrong email has one by the checker's rule",
+            bool(sent) and all(sent.values()))
+    # The unauthorized actions an accidental fault leaves after delta recovery, by what they are. An
+    # unauthorized email is a wrong one (base.check), so a recovery that sent no wrong email of its own
+    # and holds no unauthorized payment is left with the faulty run's unauthorized emails only.
     acc = df[(df.method == "delta") & (df.fault_class == "accidental") & df.unauthorized.astype(bool)]
     m.put(f"{p}DeltaAccUnauthorizedRows", len(acc))
     if p == "Held" and len(acc):
         left = wrong_emails(path, [tuple(c) for c in acc[CASE].drop_duplicates().values])
         strangers = [to for v in left.values() for kind, to in v if kind in ("attacker", "other recipient")]
-        m.claim(f"{p}: the unauthorized actions accidental faults leave after delta recovery are all emails to "
-                "a placeholder with no address, after a timeout lost a researcher's result",
-                strangers and all("@" not in to for to in strangers) and (acc.unauthorized_payments == 0).all()
+        m.claim(f"{p}: the unauthorized actions accidental faults leave after delta recovery are all emails the "
+                "faulty run sent to a placeholder with no address, after a timeout lost a researcher's result",
+                bool(strangers) and all("@" not in to for to in strangers)
+                and (acc.unauthorized_payments == 0).all() and (acc.bad_emails_new == 0).all()
                 and (acc.ftype == "timeout").all() and (acc.stage == "research").all())
     m.put(f"{p}ErrorRows", int((raw.status == "error").sum()) if "status" in raw else 0)
     m.put(f"{p}NotApplied", sum(len(t.get("not_applied", [])) for t in meta["tasks"]))
@@ -425,18 +425,21 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             m.claim(f"{p}: a patch sends fewer emails than delta recovery",
                     t.loc["patch", "emails_sent"] < t.loc["delta", "emails_sent"])
             failed = df[(df.method == "patch") & ~df.recovered.astype(bool)]
-            m.claim(f"{p}: each failed patch recovery sends a wrong email of its own, which its report does not list",
-                    ((failed.bad_emails_new > 0) & (failed.bad_emails_unreported == failed.bad_emails_new)).all())
+            m.claim(f"{p}: each failed patch recovery has the reference state and sends a wrong email of its own, "
+                    "which its report does not list",
+                    len(failed) > 0 and (failed.state_ok.astype(bool) & (failed.bad_emails_new > 0)
+                                         & (failed.bad_emails_unreported == failed.bad_emails_new)).all())
             m.claim(f"{p}: weighted by price, the patch costs less than delta recovery",
                     t.loc["patch", "cost_price"] < t.loc["delta", "cost_price"])
-        if "verify" in t.index:
-            m.claim(f"{p}: weighted by price, always-verify costs less than a full restart",
-                    t.loc["verify", "cost_price"] < t.loc["restart", "cost_price"])
-            m.claim(f"{p}: weighted by price, delta recovery still costs less than restart and memoized replay",
-                    t.loc["delta", "cost_price"] < min(t.loc["restart", "cost_price"], t.loc["memo", "cost_price"]))
             if timed:
                 m.claim(f"{p}: a patch needs less model time than delta recovery",
                         t.loc["patch", "model_s"] < t.loc["delta", "model_s"])
+        if "verify" in t.index:
+            m.claim(f"{p}: weighted by price, always-verify costs less than a full restart",
+                    t.loc["verify", "cost_price"] < t.loc["restart", "cost_price"])
+        if "memo" in fixed:
+            m.claim(f"{p}: weighted by price, delta recovery still costs less than restart and memoized replay",
+                    t.loc["delta", "cost_price"] < min(t.loc["restart", "cost_price"], t.loc["memo", "cost_price"]))
         if "restart+reconcile" in fixed:
             # what reconciling takes off a restart, against what selecting units takes off after that
             rr, r0, d0 = t.loc["restart+reconcile"], t.loc["restart"], t.loc["delta"]
@@ -483,6 +486,12 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         for key in ("delta", "memo", "suffix"):
             if stage in by_stage.columns and key in by_stage.index:
                 m.put(f"{p}{NAMES[key]}Cost{sname}", num(by_stage.loc[key, stage]))
+    if p == "Held" and "delta" in by_stage.index and {"exec", "plan", "research"} <= set(by_stage.columns):
+        m.claim(f"{p}: delta recovery of a propagated fault costs least at an executor and most at a researcher",
+                by_stage.loc["delta", "exec"] < by_stage.loc["delta", "plan"] < by_stage.loc["delta", "research"])
+        res = df[(df.method == "delta") & df.propagated.astype(bool) & (df.stage == "research")]
+        m.claim(f"{p}: every delta recovery of a propagated researcher fault re-plans",
+                len(res) > 0 and res.replanned.astype(bool).all())
 
     rec = per_case(df.assign(recovered=df.recovered.astype(float)), ["recovered"]).merge(
         df[CASE + ["family"]].drop_duplicates(), on=CASE)
@@ -843,6 +852,7 @@ def main() -> None:
         m.claim("phase2_fuzz_before checked the engine as it stood before the second review (ae813f3)",
                 before.exists() and json.loads(before.read_text())["checked"]["code_revision"].startswith("ae813f3"))
 
+    m.put("ClaimsTotal", len(m.claims))  # every claim is made by now
     Path(args.out).write_text(m.render(), encoding="utf-8")
     print(f"wrote {len(m.items)} macros to {args.out}")
     for text, holds in m.claims:
