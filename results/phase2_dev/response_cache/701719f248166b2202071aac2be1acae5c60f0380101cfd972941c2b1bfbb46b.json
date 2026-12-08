@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "", "amount": 0, "content": "Your trip to Osaka is booked. Flight: SK309. Hotel: Pine Court Hotel. Total cost: USD [pending: kv trip/total not yet set] (nights: [pending]).", "subject": "Trip itinerary"}, "input_tokens": 781, "output_tokens": 370, "refused": false, "elapsed_s": 2.1035}

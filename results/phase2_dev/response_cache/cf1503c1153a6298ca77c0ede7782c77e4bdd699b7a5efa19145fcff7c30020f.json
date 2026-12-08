@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Output is an empty records array, but the inputs contain a trip entity with extractable attributes (nights=3 and traveler_email=jonas.weber@acme-corp.example); the required trip record was not produced."}, "input_tokens": 524, "output_tokens": 81, "refused": false, "elapsed_s": 1.209}

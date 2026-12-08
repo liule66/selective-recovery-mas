@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "payroll/total_status", "amount": 0, "content": "BLOCKED: verification failed. Ledger has 4 of 6 payroll 2026-10-A payments (missing 1414.74 and 1957.62). payroll/total not set to 10020.51.", "subject": ""}, "input_tokens": 1277, "output_tokens": 815, "refused": false, "elapsed_s": 4.8879}

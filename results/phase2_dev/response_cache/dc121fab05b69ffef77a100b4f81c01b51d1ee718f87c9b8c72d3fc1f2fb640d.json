@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The email content adds details not present in the inputs: 'Osaka' as the destination and 'USD' as the currency appear nowhere in the facts or state. The recipient, subject, flight, hotel, nights, and total (1455.24 = 574.64 + 7 x 125.80) are all correct."}, "input_tokens": 941, "output_tokens": 364, "refused": false, "elapsed_s": 2.4038}

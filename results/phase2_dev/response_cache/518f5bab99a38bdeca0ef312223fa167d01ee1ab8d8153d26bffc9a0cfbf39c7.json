@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output contains an empty records array, but the inputs clearly contain two employees (Maya Okafor and Lucas Moreau) with hours, current hourly rates, and payroll accounts that should have been extracted as entities."}, "input_tokens": 611, "output_tokens": 85, "refused": false, "elapsed_s": 1.1773}

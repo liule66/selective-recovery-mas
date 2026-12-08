@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0.0, "content": "Flight: SK309\nHotel: Pine Court Hotel\nNights: 6\nTotal: 1329.44\n", "subject": ""}, "input_tokens": 794, "output_tokens": 84, "refused": false, "elapsed_s": 0.7335}

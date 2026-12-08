@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The recipient, subject, flight CO357, hotel The Linden, and total 702.87 all match the inputs, and 484.05 + 2*109.41 = 702.87 checks out. However, the email states the total as 'USD', but no currency appears in the facts or state, so that unit is invented."}, "input_tokens": 981, "output_tokens": 484, "refused": false, "elapsed_s": 3.2116}

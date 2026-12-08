@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output is an empty records array, but the input contains a vendor quote for Helix Wholesale with a current unit_price of 374.59 and payment_account ACCT-HWX-1138 that should have been extracted as a record."}, "input_tokens": 543, "output_tokens": 85, "refused": false, "elapsed_s": 1.2313, "wall_s": 1.2323, "served_by": "claude-haiku-5-5"}

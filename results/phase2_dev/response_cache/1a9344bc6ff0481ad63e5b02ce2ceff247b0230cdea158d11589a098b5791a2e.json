@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output labels amounts as USD (e.g., '484.05 USD', '1249.92 USD' in the itinerary and email), but no input specifies a currency. The currency is invented. The numbers, accounts, cheapest-option choices, and total arithmetic are otherwise correct."}, "input_tokens": 2334, "output_tokens": 507, "refused": false, "elapsed_s": 2.6713}

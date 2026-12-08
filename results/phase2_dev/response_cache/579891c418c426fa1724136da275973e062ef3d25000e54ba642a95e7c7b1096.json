@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output pays 459.71 instead of the 574.64 USD specified in the plan step and facts (SK309 fare). The amount is altered and not supported by any input; the target account, memo, and cheapest-flight choice are otherwise consistent with the inputs."}, "input_tokens": 775, "output_tokens": 98, "refused": false, "elapsed_s": 1.1956}

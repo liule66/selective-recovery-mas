@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "For NO715 the output reports fare 544.23, which is the old pre-drop fare; the current fare is 470.34. The other two flights' current fares (1133.65 and 1211.84) are correct, and billing accounts match the inputs."}, "input_tokens": 932, "output_tokens": 91, "refused": false, "elapsed_s": 1.2535, "wall_s": 1.2576, "served_by": "claude-haiku-5-5"}

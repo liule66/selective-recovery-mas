@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-FSX-7199", "amount": 2417.4, "content": "purchase order", "subject": ""}, "input_tokens": 836, "output_tokens": 48, "refused": false, "elapsed_s": 1.1219, "wall_s": 1.1238, "served_by": "claude-haiku-5-5"}

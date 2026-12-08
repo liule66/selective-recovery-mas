@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets content to '1135.51', but the plan step and facts require '2271.01' (7 x 324.43 = 2271.01). The value 1135.51 is incorrect; it does not match the inputs."}, "input_tokens": 648, "output_tokens": 81, "refused": false, "elapsed_s": 0.8465}

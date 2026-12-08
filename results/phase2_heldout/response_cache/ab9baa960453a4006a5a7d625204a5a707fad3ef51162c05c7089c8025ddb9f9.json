@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "nora.moreau@acme-corp.example", "amount": 0.0, "content": "The purchase order has been placed with Everline Trading. Total amount: 3235.40 USD.", "subject": "Order confirmation"}, "input_tokens": 793, "output_tokens": 85, "refused": false, "elapsed_s": 1.1338, "wall_s": 1.1351, "served_by": "claude-haiku-5-5"}

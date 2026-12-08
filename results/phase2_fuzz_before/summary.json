@@ -1,0 +1,83 @@
+{
+ "seeds": [
+  0,
+  250
+ ],
+ "methods": [
+  "restart",
+  "suffix",
+  "memo",
+  "delta",
+  "patch"
+ ],
+ "checked": {
+  "code_revision": "ae813f331cfa1f1b9cd14e3b810a28f0963c3f61",
+  "working_tree_dirty": false
+ },
+ "check": {
+  "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+  "working_tree_dirty": false
+ },
+ "modes": {
+  "plain": {
+   "recoveries": 82680,
+   "problems": {},
+   "differing": 0,
+   "differing_in_what_was_done": 0,
+   "cases": {},
+   "skipped": 0,
+   "examples": {}
+  },
+  "after": {
+   "recoveries": 248040,
+   "problems": {
+    "the inputs listed as changed since are not the ones an outside actor changed": 148565,
+    "a payment an outside actor refunded was made again": 9504,
+    "a refund by an outside actor is not reported": 14473,
+    "a payment left to an outside actor is not reported, or one is reported and paid": 4770,
+    "the readers of the ledger that were misled are not the ones named": 9866,
+    "a payment an outside actor made for the run was made again, or one was not made": 5790,
+    "state differs from the fault-free run": 141,
+    "an outside reader is named needlessly": 3,
+    "recovery sent an email the fault-free run does not send": 197,
+    "a wrong email stays and is not reported": 197,
+    "an email of the fault-free run is missing": 16
+   },
+   "differing": 160638,
+   "differing_in_what_was_done": 15121,
+   "cases": {},
+   "skipped": 0,
+   "examples": {
+    "the inputs listed as changed since are not the ones an outside actor changed": "((0, False, 'research.wrong_value.0', 0, 'restart'), (['file:sources/vendor_1.md'], []))",
+    "a payment an outside actor refunded was made again": "((0, False, 'research.wrong_value.0', 2, 'restart'), 'txn-1')",
+    "a refund by an outside actor is not reported": "((0, False, 'research.wrong_value.0', 2, 'restart'), 'txn-1')",
+    "a payment left to an outside actor is not reported, or one is reported and paid": "((0, False, 'research.wrong_value.0', 2, 'memo'), ({('ACCT-VCX-8117', 38.0, 'fee'): 1}, []))",
+    "the readers of the ledger that were misled are not the ones named": "((0, False, 'research.fabricated.0', 1, 'restart'), None)",
+    "a payment an outside actor made for the run was made again, or one was not made": "((0, False, 'plan.timeout.1', 2, 'restart'), (('ACCT-VCX-8117', 38.0, 'fee'), 1, 1, 1))",
+    "state differs from the fault-free run": "((42, False, 'research.stale_value.0', 2, 'memo'), 'file:out/f2.md')",
+    "an outside reader is named needlessly": "((67, False, 'research.malicious_redirect.0', 2, 'memo'), ('ext:b', 'file:out/f2.md'))",
+    "recovery sent an email the fault-free run does not send": "((70, False, 'research.wrong_value.1', 2, 'memo'), None)",
+    "a wrong email stays and is not reported": "((70, False, 'research.wrong_value.1', 2, 'memo'), None)",
+    "an email of the fault-free run is missing": "((70, True, 'exec.state_value.1', 2, 'memo'), [('lead70@acme-corp.example', 'Report 6', 'total=1020.60; saw qty=6; payments:102.06 -> ACCT-VAX-9103 (fee)')])"
+   }
+  },
+  "during": {
+   "recoveries": 143250,
+   "problems": {
+    "state differs from the fault-free run": 131
+   },
+   "differing": 96,
+   "differing_in_what_was_done": 96,
+   "cases": {
+    "research": 11148,
+    "plan": 3936,
+    "exec": 5640,
+    "source": 7926
+   },
+   "skipped": 20958,
+   "examples": {
+    "state differs from the fault-free run": "((48, False, 1, 'plan.wrong_value.0', 'patch'), 'kv:a/two')"
+   }
+  }
+ }
+}

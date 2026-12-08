@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The payment amount is wrong: the plan and facts give 125.80 x 6 nights = 754.80 USD, but the output pays 603.84 (which would correspond to 125.80 x 4.8 or another incorrect calculation). The amount must match the computed total of 754.8."}, "input_tokens": 917, "output_tokens": 105, "refused": false, "elapsed_s": 1.3431}

@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "hana.silva@acme-corp.example", "amount": 0, "content": "Your Lisbon trip is booked. Flight: SK958. Hotel: Pine Court Hotel (3 nights). Total: 748.73 USD.", "subject": "Trip itinerary"}, "input_tokens": 859, "output_tokens": 104, "refused": false, "elapsed_s": 1.3301, "wall_s": 1.331, "served_by": "claude-haiku-5-5"}

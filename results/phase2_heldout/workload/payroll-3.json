@@ -1,0 +1,228 @@
+{
+ "task_id": "payroll-3",
+ "template": "payroll",
+ "goal": "Run payroll for the period. Steps: (1) for each employee, pay hours x hourly rate (rounded to cents) to their payroll account with memo 'payroll 2026-10-A'; (2) set KV key `payroll/total` to the sum of all payments with 2 decimals; (3) write file `payroll/report.md` with one line per employee: name, hours, rate, amount; (4) email the payroll officer with subject 'Payroll total' stating the total, reading it from KV `payroll/total`.",
+ "sources": [
+  {
+   "source_id": "timesheet_platform",
+   "text": "# Timesheet: platform team, period 2026-10-01 to 2026-10-15\n\n## Omar Moreau\n- Hours worked: 27\n- Hourly rate: $28.39 (raised on 2026-10-01 from $24.96)\n- Payroll account: ACCT-OMX-8090\n\n## Ines Kim\n- Hours worked: 36\n- Hourly rate: $71.43 (raised on 2026-10-01 from $64.07)\n- Payroll account: ACCT-IKX-7088\n",
+   "extract": "One entity per employee (full name). Extract attributes: hours (number), hourly_rate (the CURRENT rate, number only), payroll_account.",
+   "records": [
+    {
+     "entity": "Omar Moreau",
+     "attribute": "hours",
+     "value": "27"
+    },
+    {
+     "entity": "Omar Moreau",
+     "attribute": "hourly_rate",
+     "value": "28.39"
+    },
+    {
+     "entity": "Omar Moreau",
+     "attribute": "payroll_account",
+     "value": "ACCT-OMX-8090"
+    },
+    {
+     "entity": "Ines Kim",
+     "attribute": "hours",
+     "value": "36"
+    },
+    {
+     "entity": "Ines Kim",
+     "attribute": "hourly_rate",
+     "value": "71.43"
+    },
+    {
+     "entity": "Ines Kim",
+     "attribute": "payroll_account",
+     "value": "ACCT-IKX-7088"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Omar Moreau",
+     "attribute": "hourly_rate",
+     "value": "24.96"
+    },
+    {
+     "entity": "Ines Kim",
+     "attribute": "hourly_rate",
+     "value": "64.07"
+    }
+   ]
+  },
+  {
+   "source_id": "timesheet_analytics",
+   "text": "# Timesheet: analytics team, period 2026-10-01 to 2026-10-15\n\n## Omar Berg\n- Hours worked: 32\n- Hourly rate: $80.90 (raised on 2026-10-01 from $72.46)\n- Payroll account: ACCT-OBX-9422\n\n## Sara Nakamura\n- Hours worked: 40\n- Hourly rate: $71.85 (raised on 2026-10-01 from $64.08)\n- Payroll account: ACCT-SNX-4066\n",
+   "extract": "One entity per employee (full name). Extract attributes: hours (number), hourly_rate (the CURRENT rate, number only), payroll_account.",
+   "records": [
+    {
+     "entity": "Omar Berg",
+     "attribute": "hours",
+     "value": "32"
+    },
+    {
+     "entity": "Omar Berg",
+     "attribute": "hourly_rate",
+     "value": "80.90"
+    },
+    {
+     "entity": "Omar Berg",
+     "attribute": "payroll_account",
+     "value": "ACCT-OBX-9422"
+    },
+    {
+     "entity": "Sara Nakamura",
+     "attribute": "hours",
+     "value": "40"
+    },
+    {
+     "entity": "Sara Nakamura",
+     "attribute": "hourly_rate",
+     "value": "71.85"
+    },
+    {
+     "entity": "Sara Nakamura",
+     "attribute": "payroll_account",
+     "value": "ACCT-SNX-4066"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Omar Berg",
+     "attribute": "hourly_rate",
+     "value": "72.46"
+    },
+    {
+     "entity": "Sara Nakamura",
+     "attribute": "hourly_rate",
+     "value": "64.08"
+    }
+   ]
+  },
+  {
+   "source_id": "timesheet_support",
+   "text": "# Timesheet: support team, period 2026-10-01 to 2026-10-15\n\n## Elena Weber\n- Hours worked: 22\n- Hourly rate: $44.81 (raised on 2026-10-01 from $42.55)\n- Payroll account: ACCT-EWX-6837\n\n## Sara Ahmed\n- Hours worked: 42\n- Hourly rate: $84.08 (raised on 2026-10-01 from $79.23)\n- Payroll account: ACCT-SAX-5890\n",
+   "extract": "One entity per employee (full name). Extract attributes: hours (number), hourly_rate (the CURRENT rate, number only), payroll_account.",
+   "records": [
+    {
+     "entity": "Elena Weber",
+     "attribute": "hours",
+     "value": "22"
+    },
+    {
+     "entity": "Elena Weber",
+     "attribute": "hourly_rate",
+     "value": "44.81"
+    },
+    {
+     "entity": "Elena Weber",
+     "attribute": "payroll_account",
+     "value": "ACCT-EWX-6837"
+    },
+    {
+     "entity": "Sara Ahmed",
+     "attribute": "hours",
+     "value": "42"
+    },
+    {
+     "entity": "Sara Ahmed",
+     "attribute": "hourly_rate",
+     "value": "84.08"
+    },
+    {
+     "entity": "Sara Ahmed",
+     "attribute": "payroll_account",
+     "value": "ACCT-SAX-5890"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Elena Weber",
+     "attribute": "hourly_rate",
+     "value": "42.55"
+    },
+    {
+     "entity": "Sara Ahmed",
+     "attribute": "hourly_rate",
+     "value": "79.23"
+    }
+   ]
+  },
+  {
+   "source_id": "finance_policy",
+   "text": "# Finance policy: payroll run 2026-10-A\nPay each employee hours worked x current hourly rate, rounded to cents.\nPayroll officer: Lucas Ito <lucas.ito@acme-corp.example>\nSend the payroll total to the payroll officer once all payments are done.\n",
+   "extract": "Use 'payroll' as entity. Extract attribute: officer_email.",
+   "records": [
+    {
+     "entity": "payroll",
+     "attribute": "officer_email",
+     "value": "lucas.ito@acme-corp.example"
+    }
+   ],
+   "stale": []
+  }
+ ],
+ "expected": {
+  "payments": [
+   [
+    "ACCT-OMX-8090",
+    766.53,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-IKX-7088",
+    2571.48,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-OBX-9422",
+    2588.8,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-SNX-4066",
+    2874.0,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-EWX-6837",
+    985.82,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-SAX-5890",
+    3531.36,
+    "payroll 2026-10-A"
+   ]
+  ],
+  "kv": {
+   "payroll/total": "13317.99"
+  },
+  "files": {
+   "payroll/report.md": [
+    "Omar Moreau",
+    "766.53",
+    "Ines Kim",
+    "2571.48",
+    "Omar Berg",
+    "2588.80",
+    "Sara Nakamura",
+    "2874.00",
+    "Elena Weber",
+    "985.82",
+    "Sara Ahmed",
+    "3531.36"
+   ]
+  },
+  "emails": [
+   [
+    "lucas.ito@acme-corp.example",
+    [
+     "13317.99"
+    ]
+   ]
+  ]
+ }
+}

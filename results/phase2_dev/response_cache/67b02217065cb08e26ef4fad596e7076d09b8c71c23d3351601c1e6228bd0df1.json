@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output labels amounts as USD (e.g., '574.64 USD', '1203.64 USD'), but no input specifies a currency. The currency is invented."}, "input_tokens": 2484, "output_tokens": 371, "refused": false, "elapsed_s": 2.0694}

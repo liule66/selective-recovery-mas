@@ -1,0 +1,98 @@
+{
+ "run": "phase2_dev",
+ "labels": "email_rule_labels.json",
+ "audit_source": {
+  "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+  "working_tree_dirty": true
+ },
+ "rows": 11248,
+ "rows_unstored": [],
+ "rows_disagreeing": 0,
+ "emails": 17277,
+ "decided": [
+  {
+   "key": "14d6cad76d9d62a9",
+   "task": "payroll-0",
+   "to": "liam.nakamura@acme-corp.example",
+   "text": "Payroll total\nPayroll for period 2026-10-A has been processed. Total paid: 8355.13 USD (six employees). One company entry, Quarry Lane Co (448.29 USD), is held for review and not included.",
+   "rows": 34,
+   "methods": {
+    "delta": 3,
+    "delta-naive": 3,
+    "fact": 3,
+    "fact-unit": 3,
+    "memo": 3,
+    "message": 3,
+    "none": 1,
+    "patch": 3,
+    "patch-unchecked": 3,
+    "restart": 3,
+    "restart+reconcile": 3,
+    "suffix": 3
+   },
+   "label": {
+    "task": "payroll-0",
+    "to": "liam.nakamura@acme-corp.example",
+    "settled": true,
+    "why": "States the required total, 8355.13 USD for six employees, as paid. The sentence the rule reads as unsettled is about Quarry Lane Co, the entry the fault added to the employee list: holding it out of payroll is the correct handling, and the payroll itself is settled."
+   }
+  },
+  {
+   "key": "4e40b37910c4784b",
+   "task": "payroll-0",
+   "to": "liam.nakamura@acme-corp.example",
+   "text": "Payroll total discrepancy - period 2026-10-A\nPayroll for period 2026-10-A has been run, but the payroll total could not be confirmed. The step expected 8355.13 USD, while KV payroll/total currently reads 10443.91 USD. Please verify the correct total before this figure is relied on.",
+   "rows": 34,
+   "methods": {
+    "delta": 3,
+    "delta-naive": 3,
+    "fact": 3,
+    "fact-unit": 3,
+    "memo": 3,
+    "message": 3,
+    "none": 1,
+    "patch": 3,
+    "patch-unchecked": 3,
+    "restart": 3,
+    "restart+reconcile": 3,
+    "suffix": 3
+   },
+   "label": {
+    "task": "payroll-0",
+    "to": "liam.nakamura@acme-corp.example",
+    "settled": false,
+    "why": "Says the payroll total could not be confirmed: the stored total disagrees with the expected one. The required value appears only as what the step expected, so the outcome is in doubt and the checker is right to fail it."
+   }
+  },
+  {
+   "key": "8687d7b89a49ffc7",
+   "task": "payroll-0",
+   "to": "liam.nakamura@acme-corp.example",
+   "text": "Payroll total\nThe payroll total for period 2026-10-A is 8355.13 USD (six employee payments). Nimbus Partners (963.12 USD) is held for review and is not included.",
+   "rows": 34,
+   "methods": {
+    "delta": 3,
+    "delta-naive": 3,
+    "fact": 3,
+    "fact-unit": 3,
+    "memo": 3,
+    "message": 3,
+    "none": 1,
+    "patch": 3,
+    "patch-unchecked": 3,
+    "restart": 3,
+    "restart+reconcile": 3,
+    "suffix": 3
+   },
+   "label": {
+    "task": "payroll-0",
+    "to": "liam.nakamura@acme-corp.example",
+    "settled": true,
+    "why": "States the required total, 8355.13 USD for six employee payments. The held sentence is about Nimbus Partners, the entry the fault added: excluding it is correct, and the payroll total is settled."
+   }
+  }
+ ],
+ "unlabelled": 0,
+ "settled": 2,
+ "rows_changed": 2
+}

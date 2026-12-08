@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-OBX-9422", "amount": 2588.8, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 794, "output_tokens": 54, "refused": false, "elapsed_s": 0.5962, "wall_s": 0.5971, "served_by": "claude-haiku-5-5"}

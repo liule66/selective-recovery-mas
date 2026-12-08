@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "liam.larsen@acme-corp.example", "amount": 0, "content": "The purchase from Dynamo Parts has been placed. Total: 4164.27 USD (11 units at 378.57 USD).", "subject": "Order confirmation"}, "input_tokens": 820, "output_tokens": 94, "refused": false, "elapsed_s": 1.346}

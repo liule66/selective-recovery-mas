@@ -11,7 +11,10 @@ can be rolled back although others may have written to it since. This project bu
 engine that re-executes only what the fault changed, keeps every correct effect in place, reports
 what it cannot undo, and stays correct after outside actors have changed the shared state.
 
-**Status.** TODO(step 9)
+**Status.** Phase 2 is complete: the recovery engine and its methods, the fault injection (Phase 1's
+faults, stored-value corruption, timeouts, source faults), the baselines, the experiments after the
+environment has moved on, and the final report. The held-out task seeds were run once, live, at the
+frozen revision `d68ef5d`; every other result was produced at the same revision.
 
 - Final report: [report/final/main.pdf](report/final/main.pdf) (source: [main.tex](report/final/main.tex)).
   Every Phase 2 measurement in it is a macro that
@@ -101,7 +104,54 @@ recovers one stored faulty run and prints this report.
   faults and outside actors (acting after or during the run) on the mock model and compares each
   method's recovered state with a fault-free run of the same task.
 
-TODO(step 9): results at a glance, cost
+### Results at a glance
+
+Held-out task instances (seeds 2-3): 304 faulty runs on 8 tasks (156 in which the fault reached a
+downstream unit), each recovered by every method in 3 recorded samples of Claude Haiku 5.5. Every
+method finished every recovery. Means per recovery over all 304 runs (report Table 2, which also
+gives the development tasks):
+
+| Method | Correct | Cost (clean run = 1) | Units re-executed | Refunds | Emails sent | ... to a recipient who had a correct one | Model time (s) |
+|---|---|---|---|---|---|---|---|
+| No recovery | 36.8% | | | | | | |
+| Always-verify (no oracle) | 89.8% | 1.12 | 1.1 | | | | 16.9 |
+| Full restart | 100% | 1.00 | 11.0 | 2.62 | 1.00 | 0.66 | 21.7 |
+| Suffix replay | 100% | 0.74 | 7.8 | 2.25 | 1.00 | 0.66 | 15.4 |
+| Message closure | 99.7% | 0.65 | 6.5 | 2.16 | 0.86 | 0.52 | 13.5 |
+| Fact closure (finer oracle) | 94.1% | 0.31 | 2.5 | 0.56 | 0.31 | 0.02 | 7.2 |
+| Memoized replay | 100% | 0.56 | 5.3 | 0.39 | 0.49 | 0.15 | 11.7 |
+| **Delta recovery** | **100%** | **0.44** | 3.7 | 0.39 | 0.49 | 0.15 | 9.8 |
+| Plan patch | 99.3% | 0.45 | 3.0 | 0.39 | 0.34 | 0.00 | 6.3 |
+
+- **Cost.** Paired by case, delta recovery saves 0.56 of a clean run's tokens against a full
+  restart (95% interval 0.54 to 0.59, resampling tasks) and 0.12 (0.09 to 0.15) against memoized
+  replay, which differs from it only in pinning. Within half a clean run's tokens, delta recovery is
+  correct in 55% of cases, restart and always-verify in none.
+- **Reuse on trust.** Fact closure, the cheapest method, keeps a wrong result in 51 of 912
+  recoveries; the three methods that decide by input fingerprint keep none.
+- **Detection.** Always-verify, which must find the fault itself, misses 81.2% of the faults that
+  sit in a source document and ends in the reference state in 51.6% of them, as often as no
+  recovery; told the faulty document, delta recovery recovers all of them.
+- **Irreversible effects.** 89 of the 304 faulty runs had sent a wrong email before the fault was
+  found. No method can recall one, so no recovery can succeed in more than 70.7% of cases; delta
+  recovery reaches that bound and lists every such email in its report.
+- **After the environment has moved on** (240 faulty development runs with scripted outside
+  actors): rolling back to a snapshot loses all 1,842 unrelated outside writes; recovery from the
+  write log loses none, reports all 44 conflicts and names all 201 outside reads of a wrong value.
+- **Overhead.** A run's journal takes 2.3 KB and its fingerprints 3.3 KB; with a model that answers
+  instantly, recording both adds 0.2 ms to a run. At 1,000,000 keys in SQLite, restoring a snapshot takes 1,450 ms; withdrawing a
+  run from the write log takes at most 5.7 ms at every size measured.
+- **Randomized check.** At the frozen revision the recovered state matches a fault-free run in all
+  485,730 recoveries of 250 generated tasks; the engine as it stood before the second review
+  differs in 160,734.
+
+The report's numbers are macros generated from these result directories
+(`python experiments/make_report_numbers.py ... --check report/final/main.tex` fails if a number is
+missing or a statement of the text does not hold).
+
+**Cost of the experiments.** The held-out run made 3,572 model calls for $1.08 at list prices
+(`results/phase2_heldout/tasks.json`). With the development runs and pilots, Phase 2 spent about
+$2.51 on the Claude API; Phase 1 spent about $1.05 on it and $0.19 on the campus gateway (below).
 
 ## Reproduce the Phase 2 numbers (no API key, no cost)
 
@@ -114,10 +164,15 @@ bash experiments/run_phase2_offline.sh /absolute/output/dir
 
 The script lists its steps; the randomized check takes most of the time
 (`FUZZ_SEEDS=0:25` runs a tenth of it). Each output directory corresponds to a committed one:
-`dev`, `heldout`, `drift`, `cold_bench`, `restore_bench`, `tracking_bench` and `fuzz` to
-`results/phase2_<name>`, and `deterministic` and `borrowed` to `results/phase2_dev_<name>`. The
-held-out replay gives the committed live run's rows, whose `tasks.json` also holds the live
-calls, retries and cost, with two exceptions: a call the spend cap stopped is a missing response
+`dev`, `heldout`, `drift`, `cold_bench`, `tracking_bench` and `fuzz` to `results/phase2_<name>`,
+`restore_bench` to `results/phase2_restore_bench_suite`, and `deterministic` and `borrowed` to
+`results/phase2_dev_<name>`. In the suite's run of the restore benchmark every operation took
+longer at 100 keys than at 1,000 (most likely disk activity left by the steps before it), so the
+benchmark was run again on its own at the same revision (`python experiments/bench_restore.py
+--sizes 100,1000,10000,100000,1000000 --out DIR`, after the suite); that run is
+`results/phase2_restore_bench`, which the report's figure shows. The held-out replay gives the
+committed live run's rows (for the committed run it does, on every row, timing aside), whose
+`tasks.json` also holds the live calls, retries and cost, with two exceptions in general: a call the spend cap stopped is a missing response
 in the replay (status `cache_miss`, not `spend_cap`), and a call that failed live on an API error
 can be answered in the replay when a later call recorded the same prompt, so a faulty run or a
 recovery that failed live can finish there. Compare the two on the cases both finished. Three committed directories come from earlier revisions and are cited in
@@ -125,6 +180,13 @@ the report's account of what did not work: `phase2_dev_first` (the first full ru
 patch as the mechanism), `phase2_dev_wording` (a step's wording counted as data) and
 `phase2_fuzz_before` (the randomized check run on the engine as it stood before the second review,
 revision ae813f3); each `tasks.json` records its revision.
+
+The checker fails an email that puts off or doubts an outcome in any sentence, even one that states
+every required value plainly elsewhere. `experiments/audit_email_rule.py RUN_DIR --cache CACHE`
+lists every email that rule alone failed (three texts in each of `phase2_dev` and `phase2_heldout`)
+and recomputes every row with the ones that are correct when read, as labelled by hand in
+`RUN_DIR/email_rule_labels.json`, counted as met; the report's Limitations say what that changes.
+The rule itself was not changed after the held-out run.
 
 To recover one stored faulty run and read its report, build a cache that holds every response:
 
@@ -163,7 +225,7 @@ python experiments/make_report_numbers.py --results results --out report/final/n
 | `src/srmas/recovery/` | The recovery engine and its methods (`engine.py`), plan pinning (`pinning.py`), effect comparison (`effects.py`), recovery after outside writes (`drift.py`), the report (`report.py`), the randomized check (`fuzz.py`), and `python -m srmas.recovery` |
 | `src/srmas/analysis/`, `src/srmas/baselines/` | Counterfactual comparison and propagation metrics; full-restart and always-verify baselines |
 | `src/srmas/llm/` | LLM clients (Claude, UCSD campus gateway, local llama.cpp, deterministic mock) with a salted prompt-hash response cache |
-| `experiments/` | Phase 2: `run_phase2.py` (driver), `run_drift.py`, `bench_restore.py`, `bench_tracking.py`, `bench_cold.py`, `fuzz_recovery.py`, `phase2_analysis.py`, `make_report_numbers.py`, `make_phase2_figures.py`, `import_phase2_results.py`, `run_phase2_offline.sh`, `run_phase2_live.sh`. Phase 1: `run_phase1.py`, `make_figures.py`, `merge_legacy_verify.py`, `phase1_analysis.py`, `run_phase1_live.sh`, `import_live_results.py` |
+| `experiments/` | Phase 2: `run_phase2.py` (driver), `run_drift.py`, `bench_restore.py`, `bench_tracking.py`, `bench_cold.py`, `fuzz_recovery.py`, `phase2_analysis.py`, `make_report_numbers.py`, `make_phase2_figures.py`, `import_phase2_results.py`, `audit_email_rule.py`, `run_phase2_offline.sh`, `run_phase2_live.sh`. Phase 1: `run_phase1.py`, `make_figures.py`, `merge_legacy_verify.py`, `phase1_analysis.py`, `run_phase1_live.sh`, `import_live_results.py` |
 | `tests/` | Offline tests (mock model, no API key needed) |
 | `tasks/` | The 8 Phase 1 task instances as JSON (sources, goal, expected final state) |
 | `results/` | Experiment outputs, described below |

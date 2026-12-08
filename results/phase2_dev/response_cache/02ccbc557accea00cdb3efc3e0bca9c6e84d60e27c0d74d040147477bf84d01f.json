@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "s2/pay-blocked", "amount": 0, "content": "BLOCKED: pay step s2 not executed. Nights count missing; amount = 125.80 x nights to ACCT-PCH-3716, memo 'hotel booking'.", "subject": ""}, "input_tokens": 889, "output_tokens": 354, "refused": false, "elapsed_s": 2.0993}

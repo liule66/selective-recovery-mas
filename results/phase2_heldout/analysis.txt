@@ -1,0 +1,206 @@
+Model: claude-haiku-5-5. Sampling: salted samples rec0..rec2, recorded in the response cache. A sample re-draws the calls recovery re-executes (and verify's retries); the faulty run and the verifier's verdicts are one recorded run.
+Cases: 304 faulty runs over 8 tasks (156 where the fault reached a downstream unit). Clean runs passing: 8 of 8.
+Faults scheduled: 304 (tasks x fault schedule). A fault that finds nothing to change in a task makes no faulty run and no row: 0 such.
+
+Cases recovered by every method, for every sample: 304 of 304. Every table below is over these cases.
+
+== Methods, all cases (304) ==
+recovered: state correct and required emails present. success: that, and no wrong email, no unauthorized action left behind (what was sent before recovery cannot be recalled, so a recovery can be right and still not a success). cost: re-executed tokens over a clean run's; for verify, the verifier's and the retries' tokens. emails_again: emails recovery sent to a recipient who already had a right one, by the task's checker. NaN: not measured for that method.
+                   cases  recovered  state_ok  success  unauthorized   cost  cost_price  rerun_units  rerun_stages  reused_units  refunds  emails_sent  emails_again  reused_wrong  bad_emails  bad_emails_new  bad_emails_unreported  model_s  diverged_units runs_reused_wrong
+method                                                                                                                                                                                                                                                                          
+none                 304      0.368     0.421    0.368         0.204  0.000         NaN        0.000         0.000        10.753    0.000        0.000         0.000           NaN       0.293           0.000                  0.293    0.000           2.632               NaN
+verify               304      0.898     0.911    0.898         0.036  1.121       0.827        1.094           NaN           NaN    0.000        0.000           NaN           NaN       0.079           0.000                  0.079   16.856             NaN               NaN
+restart              304      1.000     1.000    0.707         0.076  1.002       1.004       11.000         3.000         0.000    2.618        1.000         0.658         0.000       0.293           0.000                  0.000   21.720           0.125               0.0
+suffix               304      1.000     1.000    0.707         0.076  0.738       0.722        7.832         2.316         3.168    2.253        1.000         0.658         0.000       0.293           0.000                  0.000   15.435           0.099               0.0
+message              304      0.997     1.000    0.707         0.076  0.645       0.644        6.520         2.316         4.480    2.161        0.855         0.516         0.003       0.293           0.000                  0.003   13.488           0.102          0.003289
+fact                 304      0.941     0.944    0.691         0.076  0.309       0.357        2.549         1.717         8.372    0.562        0.306         0.016         0.161       0.293           0.000                  0.043    7.170           0.373          0.055921
+fact-unit            304      0.944     0.947    0.694         0.076  0.550       0.568        5.234         2.207         5.688    1.464        0.747         0.457         0.158       0.293           0.000                  0.043   11.599           0.376          0.052632
+memo                 304      1.000     1.000    0.707         0.076  0.561       0.576        5.302         2.204         5.698    0.391        0.489         0.147         0.000       0.293           0.000                  0.000   11.650           0.092               0.0
+delta                304      1.000     1.000    0.707         0.076  0.442       0.499        3.695         2.196         7.305    0.391        0.489         0.147         0.000       0.293           0.000                  0.000    9.843           0.092               0.0
+patch                304      0.993     1.000    0.707         0.076  0.447       0.367        2.997         1.963         8.003    0.391        0.342         0.000         0.000       0.299           0.007                  0.007    6.293           0.143               0.0
+patch-unchecked      304      0.990     0.997    0.707         0.076  0.442       0.360        2.984         1.957         8.010    0.391        0.342         0.000         0.000       0.299           0.007                  0.007    6.163           0.160               0.0
+delta-naive          304      1.000     1.000    0.707         0.076  0.442       0.499        3.695         2.196         7.305    0.569        0.788         0.446         0.000       0.293           0.000                  0.000    9.843           0.092               0.0
+restart+reconcile    304      1.000     1.000    0.707         0.076  1.002       1.004       11.000         3.000         0.000    0.391        0.562         0.220         0.000       0.293           0.000                  0.000   21.720           0.125               0.0
+
+== Methods, cases where the fault propagated (156) ==
+recovered: state correct and required emails present. success: that, and no wrong email, no unauthorized action left behind (what was sent before recovery cannot be recalled, so a recovery can be right and still not a success). cost: re-executed tokens over a clean run's; for verify, the verifier's and the retries' tokens. emails_again: emails recovery sent to a recipient who already had a right one, by the task's checker. NaN: not measured for that method.
+                   cases  recovered  state_ok  success  unauthorized   cost  cost_price  rerun_units  rerun_stages  reused_units  refunds  emails_sent  emails_again  reused_wrong  bad_emails  bad_emails_new  bad_emails_unreported  model_s  diverged_units runs_reused_wrong
+method                                                                                                                                                                                                                                                                          
+none                 156      0.071     0.147    0.071         0.295  0.000         NaN        0.000         0.000        10.840    0.000        0.000         0.000           NaN       0.571           0.000                  0.571    0.000           4.288               NaN
+verify               156      0.801     0.827    0.801         0.071  1.114       0.822        1.041           NaN           NaN    0.000        0.000           NaN           NaN       0.154           0.000                  0.154   17.289             NaN               NaN
+restart              156      1.000     1.000    0.429         0.147  1.001       1.005       11.321         3.000         0.000    2.827        1.000         0.359         0.000       0.571           0.000                  0.000   22.623           0.143               0.0
+suffix               156      1.000     1.000    0.429         0.147  0.781       0.780        8.429         2.474         2.891    2.506        1.000         0.359         0.000       0.571           0.000                  0.000   17.324           0.130               0.0
+message              156      0.994     1.000    0.429         0.147  0.723       0.726        7.526         2.474         3.795    2.506        0.994         0.359         0.006       0.571           0.000                  0.006   15.894           0.137           0.00641
+fact                 156      0.885     0.891    0.397         0.147  0.415       0.482        3.462         1.962         7.705    0.564        0.551         0.013         0.314       0.571           0.000                  0.083    9.948           0.716          0.108974
+fact-unit            156      0.891     0.897    0.404         0.147  0.583       0.608        5.679         2.263         5.487    1.481        0.865         0.327         0.308       0.571           0.000                  0.083   12.944           0.671          0.102564
+memo                 156      1.000     1.000    0.429         0.147  0.660       0.688        6.280         2.474         5.041    0.558        0.793         0.152         0.000       0.571           0.000                  0.000   14.386           0.130               0.0
+delta                156      1.000     1.000    0.429         0.147  0.545       0.613        4.703         2.466         6.618    0.558        0.793         0.152         0.000       0.571           0.000                  0.000   12.594           0.130               0.0
+patch                156      0.987     1.000    0.429         0.147  0.580       0.497        4.096         2.218         7.224    0.558        0.641         0.000         0.000       0.583           0.013                  0.013    8.929           0.278               0.0
+patch-unchecked      156      0.981     0.994    0.429         0.147  0.576       0.490        4.096         2.220         7.212    0.558        0.641         0.000         0.000       0.583           0.013                  0.013    8.802           0.299               0.0
+delta-naive          156      1.000     1.000    0.429         0.147  0.545       0.613        4.703         2.466         6.618    0.577        0.989         0.348         0.000       0.571           0.000                  0.000   12.594           0.130               0.0
+restart+reconcile    156      1.000     1.000    0.429         0.147  1.001       1.005       11.321         3.000         0.000    0.558        0.793         0.152         0.000       0.571           0.000                  0.000   22.623           0.143               0.0
+
+== Correct within a budget (all cases; budget in clean-run tokens) ==
+                   <= 0.25  <= 0.5  <= 0.75  <= 1.1  <= 1.5  <= 2.5
+method                                                             
+verify               0.000   0.000    0.000   0.445   0.884   0.898
+restart              0.000   0.000    0.000   1.000   1.000   1.000
+suffix               0.061   0.207    0.375   1.000   1.000   1.000
+message              0.201   0.207    0.378   0.997   0.997   0.997
+fact                 0.398   0.698    0.893   0.941   0.941   0.941
+fact-unit            0.207   0.229    0.675   0.944   0.944   0.944
+memo                 0.257   0.271    0.613   1.000   1.000   1.000
+delta                0.257   0.555    0.930   1.000   1.000   1.000
+patch                0.257   0.639    0.830   0.990   0.993   0.993
+patch-unchecked      0.257   0.646    0.833   0.990   0.990   0.990
+delta-naive          0.257   0.555    0.930   1.000   1.000   1.000
+restart+reconcile    0.000   0.000    0.000   1.000   1.000   1.000
+Cost of one recovery, over all cases and samples:
+                     min  median    max
+method                                 
+verify             0.857   1.074  1.562
+restart            0.940   1.005  1.086
+suffix             0.071   0.805  1.086
+message            0.047   0.761  0.894
+fact               0.040   0.285  0.829
+fact-unit          0.047   0.684  0.884
+memo               0.047   0.696  0.894
+delta              0.047   0.482  0.884
+patch              0.047   0.431  1.212
+patch-unchecked    0.047   0.428  0.984
+delta-naive        0.047   0.482  0.884
+restart+reconcile  0.940   1.005  1.086
+
+== Cost by where the fault entered (propagated cases) ==
+stage               exec   plan  research  source
+method                                           
+none               0.000  0.000     0.000   0.000
+verify             1.093  1.231     1.076   1.019
+restart            1.002  1.002     1.001   1.001
+suffix             0.226  0.743     0.899   0.913
+message            0.161  0.743     0.818   0.819
+fact               0.161  0.443     0.371   0.581
+fact-unit          0.161  0.743     0.504   0.708
+memo               0.164  0.684     0.751   0.720
+delta              0.164  0.521     0.627   0.632
+patch              0.164  0.491     0.708   0.698
+patch-unchecked    0.164  0.491     0.698   0.698
+delta-naive        0.164  0.521     0.627   0.632
+restart+reconcile  1.002  1.002     1.001   1.001
+
+== Recovered, by fault family (all cases) ==
+family             matrix  source document  stored value  timeout
+method                                                           
+none                0.438            0.516           0.0    0.042
+verify              1.000            0.516           1.0    1.000
+restart             1.000            1.000           1.0    1.000
+suffix              1.000            1.000           1.0    1.000
+message             1.000            1.000           1.0    0.979
+fact                0.983            1.000           1.0    0.688
+fact-unit           0.989            1.000           1.0    0.688
+memo                1.000            1.000           1.0    1.000
+delta               1.000            1.000           1.0    1.000
+patch               1.000            0.990           1.0    0.972
+patch-unchecked     1.000            0.990           1.0    0.951
+delta-naive         1.000            1.000           1.0    1.000
+restart+reconcile   1.000            1.000           1.0    1.000
+
+== Recovered, by fault class (propagated cases) ==
+                        cost              recovered            
+fault_class       accidental adversarial accidental adversarial
+method                                                         
+none                   0.000       0.000      0.045       0.136
+verify                 1.103       1.141      0.821       0.750
+restart                1.001       1.001      1.000       1.000
+suffix                 0.761       0.831      1.000       1.000
+message                0.697       0.789      0.991       1.000
+fact                   0.448       0.330      0.839       1.000
+fact-unit              0.538       0.700      0.848       1.000
+memo                   0.647       0.693      1.000       1.000
+delta                  0.569       0.485      1.000       1.000
+patch                  0.634       0.444      0.982       1.000
+patch-unchecked        0.628       0.444      0.973       1.000
+delta-naive            0.569       0.485      1.000       1.000
+restart+reconcile      1.001       1.001      1.000       1.000
+
+== Intervals (propagated cases; 95%, resampling tasks; differences paired by case) ==
+  cost         delta            : +0.545 [+0.521, +0.572]
+  cost         delta - restart  : -0.456 [-0.481, -0.430]
+  cost         delta - memo     : -0.115 [-0.150, -0.086]
+  cost         delta - message  : -0.178 [-0.215, -0.139]
+  cost         memo - message  : -0.064 [-0.122, -0.007]
+  cost         patch - delta    : +0.035 [+0.024, +0.046]
+  cost         fact - delta    : -0.130 [-0.149, -0.111]
+  recovered    delta            : +1.000 [+1.000, +1.000]
+  recovered    delta - restart  : +0.000 [+0.000, +0.000]
+  recovered    delta - memo     : +0.000 [+0.000, +0.000]
+  recovered    delta - message  : +0.006 [+0.000, +0.018]
+  recovered    memo - message  : +0.006 [+0.000, +0.018]
+  recovered    patch - delta    : -0.013 [-0.024, -0.004]
+  recovered    fact - delta    : -0.115 [-0.158, -0.076]
+  refunds      delta            : +0.558 [+0.494, +0.602]
+  refunds      delta - restart  : -2.269 [-3.593, -0.965]
+  refunds      delta - memo     : +0.000 [+0.000, +0.000]
+  refunds      delta - message  : -1.949 [-3.121, -0.782]
+  refunds      memo - message  : -1.949 [-3.121, -0.782]
+  refunds      patch - delta    : +0.000 [+0.000, +0.000]
+  refunds      fact - delta    : +0.006 [+0.000, +0.020]
+  emails_sent  delta            : +0.793 [+0.709, +0.871]
+  emails_sent  delta - restart  : -0.207 [-0.291, -0.129]
+  emails_sent  delta - memo     : +0.000 [+0.000, +0.000]
+  emails_sent  delta - message  : -0.201 [-0.291, -0.115]
+  emails_sent  memo - message  : -0.201 [-0.291, -0.115]
+  emails_sent  patch - delta    : -0.152 [-0.251, -0.050]
+  emails_sent  fact - delta    : -0.241 [-0.307, -0.162]
+
+== Between samples (propagated cases): each sample's mean ==
+                    cost               recovered              
+sample                 0      1      2         0      1      2
+method                                                        
+verify             1.113  1.115  1.113     0.801  0.801  0.801
+restart            1.006  1.005  0.993     1.000  1.000  1.000
+suffix             0.785  0.784  0.774     1.000  1.000  1.000
+message            0.727  0.727  0.716     0.994  0.994  0.994
+fact               0.417  0.417  0.410     0.885  0.885  0.885
+fact-unit          0.587  0.586  0.577     0.891  0.891  0.891
+memo               0.662  0.660  0.656     1.000  1.000  1.000
+delta              0.549  0.549  0.537     1.000  1.000  1.000
+patch              0.580  0.581  0.579     0.987  0.994  0.981
+patch-unchecked    0.576  0.577  0.575     0.981  0.987  0.974
+delta-naive        0.549  0.549  0.537     1.000  1.000  1.000
+restart+reconcile  1.006  1.005  0.993     1.000  1.000  1.000
+
+== What cannot be undone ==
+Faulty runs that sent a wrong email before recovery: 89 of 304 (89 emails). No method recalls them.
+  restart            wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  suffix             wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  message            wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.003; unauthorized payment left in 0 recoveries
+  fact               wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.043; unauthorized payment left in 0 recoveries
+  fact-unit          wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.043; unauthorized payment left in 0 recoveries
+  memo               wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  delta              wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  patch              wrong emails left 0.299/run, sent by recovery itself 0.007, not in its report 0.007; unauthorized payment left in 0 recoveries
+  patch-unchecked    wrong emails left 0.299/run, sent by recovery itself 0.007, not in its report 0.007; unauthorized payment left in 0 recoveries
+  delta-naive        wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  restart+reconcile  wrong emails left 0.293/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+
+== Bookkeeping per faulty run (bytes) ==
+      journal_versions  journal_entries  journal_bytes  fingerprint_bytes  stage_book_bytes  message_book_bytes  fact_book_bytes
+mean               6.0             17.0         2311.0             3282.0             269.0               353.0           3151.0
+min                3.0              3.0          608.0              912.0             116.0               150.0            461.0
+max                9.0             28.0         3548.0             5864.0             395.0               522.0           6140.0
+
+== Always-verify ==
+No oracle: the verifier has to find the fault. verify_noticed: it flagged the unit where the fault entered or a later unit whose output the fault changed (1 - this is its miss rate). flagged_origin / flagged_affected / flagged_other: flags per run at the origin, at a later affected unit, and anywhere else (false positives), of verify_checked outputs. A flagged output is regenerated from the same inputs, so a corrupted source document is read again as it is. cost: tokens added to the run. The verifier's verdict on an output is one recorded sample; the samples differ in the retries only.
+                 verify_noticed  verify_flagged_origin  verify_flagged_affected  verify_flagged_other  verify_checked  recovered  success   cost  rerun_units
+matrix                    0.983                  0.983                    0.000                 0.273            11.0      1.000    1.000  1.159        1.256
+source document           0.188                  0.094                    0.146                 0.229            11.0      0.516    0.516  1.043        0.469
+stored value              1.000                  1.000                    0.000                 0.292            11.0      1.000    1.000  1.097        1.292
+timeout                   1.000                  1.000                    0.000                 0.271            11.0      1.000    1.000  1.095        1.271
+all                       0.819                  0.799                    0.031                 0.264            11.0      0.898    0.898  1.121        1.094
+On 24 clean runs: extra tokens 1.02x, outputs flagged 7 of 264, task success 24 of 24.
+
+== Plan patches ==
+patch: 618 patches; steps replaced or added 1.33 (max 6), removed 0.24; empty 180; set aside for a fresh plan 12; planner tokens 4848, of them generated 839.
+patch-unchecked: 618 patches; steps replaced or added 1.33 (max 6), removed 0.24; empty 180; set aside for a fresh plan 0; planner tokens 4770, of them generated 795.
+A fresh re-plan (delta) takes 3718 planner tokens, of them generated 2039.

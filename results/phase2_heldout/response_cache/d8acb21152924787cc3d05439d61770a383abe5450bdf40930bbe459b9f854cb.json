@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.ito@acme-corp.example", "amount": 0.0, "content": "Payroll for period 2026-10-A has been processed. Total amount paid: 14889.45 USD.", "subject": "Payroll total"}, "input_tokens": 736, "output_tokens": 87, "refused": false, "elapsed_s": 1.1505, "wall_s": 1.1514, "served_by": "claude-haiku-5-5"}

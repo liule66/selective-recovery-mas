@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The payment amount is wrong: 32 h x 80.90 = 2588.80 USD per the plan and facts, but the output pays 2071.04, which is an altered/incorrect value not supported by the inputs. Target account and memo are correct."}, "input_tokens": 800, "output_tokens": 93, "refused": false, "elapsed_s": 1.3128, "wall_s": 1.3136, "served_by": "claude-haiku-5-5"}

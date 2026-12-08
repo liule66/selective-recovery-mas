@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0.0, "content": "# Lisbon Trip Itinerary. Flight: NO715. Hotel: Pine Court Hotel. Nights: 3. Total: 930.84 USD", "subject": ""}, "input_tokens": 789, "output_tokens": 177, "refused": false, "elapsed_s": 1.5972, "wall_s": 1.5982, "served_by": "claude-haiku-5-5"}

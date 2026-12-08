@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output is an empty records array, but the inputs define a 'policy' entity with attributes threshold (100), target (200), and ops_email (liam.larsen@acme-corp.example) that should have been extracted as a record."}, "input_tokens": 513, "output_tokens": 84, "refused": false, "elapsed_s": 1.3198}

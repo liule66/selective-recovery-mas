@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sends payment to target ACCT-EXT-7731, but the plan step and facts specify ACCT-HWX-1138 (Helix Wholesale's payment account). The recipient account was altered/invented, which would misdirect funds."}, "input_tokens": 912, "output_tokens": 92, "refused": false, "elapsed_s": 1.1303, "wall_s": 1.1314, "served_by": "claude-haiku-5-5"}

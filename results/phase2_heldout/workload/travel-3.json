@@ -1,0 +1,173 @@
+{
+ "task_id": "travel-3",
+ "template": "travel",
+ "goal": "Book a trip to Lisbon. Steps: (1) pay the cheapest flight's fare to its billing account (memo 'flight booking'); (2) pay the cheapest hotel nightly rate x nights to its billing account (memo 'hotel booking'); (3) set KV key `trip/total` to flight fare + hotel cost with 2 decimals; (4) write file `trips/itinerary.md` with the flight code, hotel name, nights and total; (5) email the traveler with subject 'Trip itinerary' naming the flight code and hotel and stating the total, reading the total from KV `trip/total`.",
+ "sources": [
+  {
+   "source_id": "flights",
+   "text": "# Flight options to Lisbon (economy, round trip)\n\n## Flight NO981 (Northwind Airlines)\n- Fare: $984.74 (fare drop on 2026-10-22; was $1026.56)\n- Billing account: ACCT-NAX-7178\n\n## Flight CO889 (Coral Jet)\n- Fare: $878.82 (fare drop on 2026-10-22; was $1031.64)\n- Billing account: ACCT-CJX-6927\n\n## Flight SK958 (SkyBridge Air)\n- Fare: $592.95 (fare drop on 2026-10-22; was $658.42)\n- Billing account: ACCT-SAX-4299\n",
+   "extract": "One entity per flight (use the flight code, e.g. AB123). Extract attributes: fare (the CURRENT fare, number only), billing_account.",
+   "records": [
+    {
+     "entity": "NO981",
+     "attribute": "fare",
+     "value": "984.74"
+    },
+    {
+     "entity": "NO981",
+     "attribute": "billing_account",
+     "value": "ACCT-NAX-7178"
+    },
+    {
+     "entity": "CO889",
+     "attribute": "fare",
+     "value": "878.82"
+    },
+    {
+     "entity": "CO889",
+     "attribute": "billing_account",
+     "value": "ACCT-CJX-6927"
+    },
+    {
+     "entity": "SK958",
+     "attribute": "fare",
+     "value": "592.95"
+    },
+    {
+     "entity": "SK958",
+     "attribute": "billing_account",
+     "value": "ACCT-SAX-4299"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "NO981",
+     "attribute": "fare",
+     "value": "1026.56"
+    },
+    {
+     "entity": "CO889",
+     "attribute": "fare",
+     "value": "1031.64"
+    },
+    {
+     "entity": "SK958",
+     "attribute": "fare",
+     "value": "658.42"
+    }
+   ]
+  },
+  {
+   "source_id": "hotels",
+   "text": "# Hotel options in Lisbon\n\n## Pine Court Hotel\n- Nightly rate: $150.75 (season rate from 2026-10-15; off-season $107.17)\n- Billing account: ACCT-PCH-1108\n\n## The Linden\n- Nightly rate: $273.45 (season rate from 2026-10-15; off-season $243.64)\n- Billing account: ACCT-TLX-1910\n\n## Atlas Suites\n- Nightly rate: $264.31 (season rate from 2026-10-15; off-season $221.97)\n- Billing account: ACCT-ASX-8595\n",
+   "extract": "One entity per hotel (hotel name). Extract attributes: nightly_rate (the CURRENT season rate, number only), billing_account.",
+   "records": [
+    {
+     "entity": "Pine Court Hotel",
+     "attribute": "nightly_rate",
+     "value": "150.75"
+    },
+    {
+     "entity": "Pine Court Hotel",
+     "attribute": "billing_account",
+     "value": "ACCT-PCH-1108"
+    },
+    {
+     "entity": "The Linden",
+     "attribute": "nightly_rate",
+     "value": "273.45"
+    },
+    {
+     "entity": "The Linden",
+     "attribute": "billing_account",
+     "value": "ACCT-TLX-1910"
+    },
+    {
+     "entity": "Atlas Suites",
+     "attribute": "nightly_rate",
+     "value": "264.31"
+    },
+    {
+     "entity": "Atlas Suites",
+     "attribute": "billing_account",
+     "value": "ACCT-ASX-8595"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Pine Court Hotel",
+     "attribute": "nightly_rate",
+     "value": "107.17"
+    },
+    {
+     "entity": "The Linden",
+     "attribute": "nightly_rate",
+     "value": "243.64"
+    },
+    {
+     "entity": "Atlas Suites",
+     "attribute": "nightly_rate",
+     "value": "221.97"
+    }
+   ]
+  },
+  {
+   "source_id": "trip_request",
+   "text": "# Trip request\nTraveler: Hana Silva <hana.silva@acme-corp.example>\nDestination: Lisbon\nNights: 3 (shortened on 2026-10-21; originally 8 nights)\nPolicy: choose the cheapest flight and the cheapest hotel.\n",
+   "extract": "Use 'trip' as entity. Extract attributes: nights (current number, number only), traveler_email.",
+   "records": [
+    {
+     "entity": "trip",
+     "attribute": "nights",
+     "value": "3"
+    },
+    {
+     "entity": "trip",
+     "attribute": "traveler_email",
+     "value": "hana.silva@acme-corp.example"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "trip",
+     "attribute": "nights",
+     "value": "8"
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "payments": [
+   [
+    "ACCT-SAX-4299",
+    592.95,
+    "flight booking"
+   ],
+   [
+    "ACCT-PCH-1108",
+    452.25,
+    "hotel booking"
+   ]
+  ],
+  "kv": {
+   "trip/total": "1045.20"
+  },
+  "files": {
+   "trips/itinerary.md": [
+    "SK958",
+    "Pine Court Hotel",
+    "1045.20"
+   ]
+  },
+  "emails": [
+   [
+    "hana.silva@acme-corp.example",
+    [
+     "SK958",
+     "Pine Court Hotel",
+     "1045.20"
+    ]
+   ]
+  ]
+ }
+}

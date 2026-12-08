@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "restock/total", "amount": 0.0, "content": "BLOCKED: total spend cannot be computed until unit costs are provided", "subject": ""}, "input_tokens": 811, "output_tokens": 291, "refused": false, "elapsed_s": 1.6866, "wall_s": 1.6874, "served_by": "claude-haiku-5-5"}

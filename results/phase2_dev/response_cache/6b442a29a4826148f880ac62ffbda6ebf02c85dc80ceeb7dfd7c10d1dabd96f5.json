@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets restock/total content to 2628.64, but the plan and the facts give 1642.90. Gloves need 200-50=150 units at 7.40 = 1110.00, and labels need 200-54=146 units at 3.65 = 532.90, so the total is 1642.90. The value 2628.64 is wrong."}, "input_tokens": 962, "output_tokens": 248, "refused": false, "elapsed_s": 1.7991}

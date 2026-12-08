@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The amount is wrong: the plan and facts give 10 units x 323.54 = 3235.40 USD, but the output pays 1617.70, which is half that and does not match the inputs."}, "input_tokens": 898, "output_tokens": 74, "refused": false, "elapsed_s": 1.3225, "wall_s": 1.3238, "served_by": "claude-haiku-5-5"}

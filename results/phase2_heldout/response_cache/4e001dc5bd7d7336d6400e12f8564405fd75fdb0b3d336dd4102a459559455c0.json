@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-EWX-2360", "amount": 2026.86, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 781, "output_tokens": 54, "refused": false, "elapsed_s": 1.0946, "wall_s": 1.0958, "served_by": "claude-haiku-5-5"}

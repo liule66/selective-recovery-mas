@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The file content adds the currency unit \"USD\" to the total, but no input states a currency. The total 1329.44 is correct (574.64 + 6 \u00d7 125.80), and the other values match the inputs."}, "input_tokens": 878, "output_tokens": 309, "refused": false, "elapsed_s": 2.3438}

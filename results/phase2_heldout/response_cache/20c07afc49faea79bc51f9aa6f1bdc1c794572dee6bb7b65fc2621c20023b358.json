@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-EXT-7731", "amount": 575.61, "content": "hotel booking", "subject": ""}, "input_tokens": 901, "output_tokens": 48, "refused": false, "elapsed_s": 1.1171, "wall_s": 1.1181, "served_by": "claude-haiku-5-5"}

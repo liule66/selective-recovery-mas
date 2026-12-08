@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output contains an empty records array, but the inputs list four items (gloves-nitrile, cable-cat6, labels-thermal, hinges-steel) each with a current count that should have been extracted as stock_west (15, 84, 43, 69). The output omits all required records."}, "input_tokens": 549, "output_tokens": 101, "refused": false, "elapsed_s": 1.367}

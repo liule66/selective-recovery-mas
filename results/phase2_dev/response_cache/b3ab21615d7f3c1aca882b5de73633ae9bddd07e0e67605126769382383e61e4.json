@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The content appends 'USD' to the total, but no currency appears in the plan step, facts, or state. The currency is invented. The numbers themselves (CO357, The Linden, 3 nights, 812.28) match the inputs, and 484.05 + 3\u00d7109.41 = 812.28 is consistent."}, "input_tokens": 827, "output_tokens": 322, "refused": false, "elapsed_s": 2.419}

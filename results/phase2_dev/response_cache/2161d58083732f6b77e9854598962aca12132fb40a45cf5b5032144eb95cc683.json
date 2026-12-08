@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0, "content": "Flight: SK309\nHotel: Pine Court Hotel\nNights: [pending - not provided]\nTotal: [pending - kv trip/total is empty]\n", "subject": ""}, "input_tokens": 788, "output_tokens": 250, "refused": false, "elapsed_s": 2.0443}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 1294.4, but the plan step specifies 2588.8 (32 h x 80.90 = 2588.80 USD). The amount was altered and does not match the inputs; it is half the correct value."}, "input_tokens": 800, "output_tokens": 83, "refused": false, "elapsed_s": 1.1545, "wall_s": 1.1559, "served_by": "claude-haiku-5-5"}

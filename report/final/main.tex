@@ -272,12 +272,12 @@ shapes: no model call was made on them until the code was frozen at revision \co
 once. Every task gets the same fault schedule with two fault seeds (the matrix, the stored-value
 fault, a timeout at each stage, the source faults): \HeldCasesRun{} faulty runs from \HeldTasksRan{} held-out tasks\HeldFailedNote{} and
 \DevCasesRun{} from \DevTasksRan{} development tasks\DevFailedNote; the clean runs pass the checker in
-\HeldCleanOkOf{} and \DevCleanOkOf. A faulty run is recorded once. Every method recovers a copy of it,
+\HeldCleanOkOf{} held-out and \DevCleanOkOf{} development tasks. A faulty run is recorded once. Every method recovers a copy of it,
 told the same fault identity, for \HeldSamples{} recorded samples of the model (Claude Haiku~5.5, reported by the provider as
 \HeldServedBy, with its default sampling); always-verify, which has no oracle, re-runs the workflow with a
 verifier after every unit. A method's number is the mean over cases of the mean over samples, on the
 cases every method finished; intervals are 95\%, resampling tasks, paired by case. \emph{Cost} is re-executed tokens over the tokens of the task's clean run\HeldCleanUnusableNote. Model time
-leaves out waits for a retry, which \HeldRetriedCalls{} of \HeldLiveCalls{} held-out requests needed.
+leaves out waits for a retry, which \HeldRetriedOf{} held-out requests needed.
 \HeldUnusableSentence{} \HeldFinishedSentence
 
 \subsection{Correctness and cost}
@@ -327,9 +327,8 @@ propagated fault costs \HeldDeltaCostExec{} at an executor, \HeldDeltaCostPlan{}
 
 \para{Reuse on trust.} Fact closure is the cheapest method and the one that most often keeps a wrong
 result: it leaves one in place in \HeldFactKeptWrongRows{} of \HeldFactRows{} recoveries, with the finer oracle.
-Message closure follows the faulty run's edges, and a step that read nothing has none (\S\ref{sec:newfaults}). The three methods that decide by
-fingerprint reused a wrong result in \HeldDeltaKeptWrongRows, \HeldMemoKeptWrongRows{} and
-\HeldPatchKeptWrongRows{} recoveries.
+Message closure follows the faulty run's edges, and a step that read nothing has none (\S\ref{sec:newfaults}).
+\HeldPrintKeptWrongSentence
 
 \para{What cannot be undone.} \HeldNoneWrongEmailRuns{} of the \HeldCases{} faulty runs had sent
 a wrong email before the fault was found, and no method recalls one. Delta recovery leaves \HeldDeltaUnreportedRuns{} without listing it in its report, fact closure
@@ -356,10 +355,10 @@ with a model that repeats itself (a prompt seen before gets its recorded respons
 costs \DetMemoCost{} on propagated faults; with independent samples borrowed from Phase~1 it costs
 \BorMemoCost{} (message closure \BorMessageCost).
 
-A patch generates \HeldPatchPlanTokensOut{} planner tokens where a fresh plan generates
-\HeldDeltaPlanTokensOut, so it needs less model time (\HeldPatchLatency\,s against
-\HeldDeltaLatency\,s), and it sends fewer emails because the steps it keeps are not re-executed at
-all. It is wrong in \HeldPatchNotRecovered{} of \HeldPatchRows{} recoveries, and in
+Re-planning by patch generates \HeldPatchPlanTokensOut{} planner tokens per recovery (a patch set
+aside adds the fresh plan) where a fresh plan generates \HeldDeltaPlanTokensOut, so the patch needs
+less model time (\HeldPatchLatency\,s against \HeldDeltaLatency\,s) and sends fewer emails, because
+the steps it keeps are not re-executed at all. It is wrong in \HeldPatchNotRecovered{} of \HeldPatchRows{} recoveries, and in
 \HeldUncheckedNotRecovered{} without the engine's check, which set aside \HeldPatchSetAside{} of the
 patches. Reconciliation does more than selection for side effects: added to a full restart
 it cuts refunds from \HeldRestartRefunds{} to \HeldRestartRecRefunds{} and emails to
@@ -370,9 +369,12 @@ it cuts refunds from \HeldRestartRefunds{} to \HeldRestartRecRefunds{} and email
 \label{sec:newfaults}
 \para{Timeouts.} A step whose input was never produced read nothing, so no edge of the faulty
 run leads to it. Message closure recovers \HeldTimeoutMessageRecovered{} of the \HeldTimeoutCases{}
-held-out timeouts and fact closure \HeldTimeoutFactRecovered; memoized replay, delta recovery and the patch, which decide by fingerprint,
-recover \HeldTimeoutMemoRecovered, \HeldTimeoutDeltaRecovered{} and \HeldTimeoutPatchRecovered: an
-input that now exists is an input that changed.
+held-out timeouts and fact closure \HeldTimeoutFactRecovered, and \HeldTimeoutEdgeKeptWrong{} of their
+\HeldTimeoutEdgeRows{} recoveries keep a wrong result in place. Memoized replay, delta recovery and
+the patch, which decide by fingerprint, recover \HeldTimeoutMemoRecovered,
+\HeldTimeoutDeltaRecovered{} and \HeldTimeoutPatchRecovered{} and keep \HeldTimeoutPrintKeptWrong: an
+input that now exists is an input that changed. The patch's \HeldTimeoutPatchFailed{} failures are
+in what it re-planned.
 
 \para{Source faults and detection.} Always-verify finds the fault itself: a verifier model reads each
 unit's output against its inputs, and a flagged output is regenerated. On the matrix, stored-value
@@ -432,7 +434,9 @@ keys was contested.
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_restore.pdf}
-\caption{Restoring a SQLite database after a run of ten writes (median of \BenchRepeats{}). A
+\caption{Restoring a SQLite database after a run of ten writes (median of \BenchRepeats{}, from a
+run of its own: in the suite's run, also committed, every operation took longer at
+\BenchSuiteFirstKeys{} keys than at \BenchSuiteSecondKeys). A
 snapshot is the unit a container or VM checkpoint restores.}
 \label{fig:restore}
 \end{figure}
@@ -442,7 +446,7 @@ snapshot has to be taken before every run, faulty or not, and both
 taking and restoring it grow with the database (Fig.~\ref{fig:restore}): at \BenchKeys{} keys it is
 \BenchSnapMB\,MB, \BenchSnapTakeMs\,ms to take and \BenchSnapRestoreMs\,ms to restore, and it takes
 the \BenchLost{} later writes of other clients back with it. The write log adds \BenchLogBytes{}
-bytes for the run and restores in \BenchLogRestoreMs\,ms at any size. Our store keeps every version
+bytes for the run and restores in at most \BenchLogRestoreMaxMs\,ms at every size. Our store keeps every version
 and never compacts, which about doubles the database.
 
 \subsection{Overhead}
@@ -453,8 +457,8 @@ over the development tasks), next to the \HeldCleanModelS\,s of model time of a 
 (median). With every model call
 answered from the cache, the engine recovers a stored run in \ColdSteadyMs\,ms in a running process
 (median of \ColdRuns{} runs). Started on its own (\code{python -m srmas.recovery RUN.json}, which
-prints the report), a recovery takes \ColdMs\,ms (quartiles \ColdIqrMs), and starting Python and loading the model
-client's library alone take \ColdStartupMs\,ms (\ColdStartupIqrMs). It reaches the recorded result in \ColdSame{} of the \ColdRuns{} runs. \TimingSentence
+prints the report), a recovery takes \ColdMs\,ms (quartiles \ColdIqrMs), about what starting Python and loading the model
+client's library take alone (\ColdStartupMs\,ms, \ColdStartupIqrMs). It reaches the recorded result in \ColdSameOf{} runs. \TimingSentence
 
 \para{Checking the engine.} A generator draws random tasks whose steps read and write each other's
 keys, pay and email; faults; re-plans that reword, reorder, add and drop steps; and outside
@@ -500,7 +504,7 @@ snapshot (the same unit of rollback) and one model.
 \emph{A mock that rewords.} The test double returns the reference answer and, under a salt,
 rewords a plan and an email as a re-sampled model would. The cascade that defeats memoization
 showed up in a unit test before any model call.
-\emph{Review without our conclusions.} Six times a separate model session got the code and the
+\emph{Review without our conclusions.} Seven times a separate model session got the code and the
 assignment and none of our conclusions. It found the moved-step error below, a payment made twice after an outside actor had settled it and one withheld
 because an unrelated payment matched it (our check had missed that: its generator and its oracle
 shared the engine's rule), a duplicate-email count that was zero by construction for our method,

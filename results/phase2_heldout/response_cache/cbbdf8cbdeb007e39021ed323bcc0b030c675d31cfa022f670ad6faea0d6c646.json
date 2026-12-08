@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-POX-5395", "amount": 1349.88, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 799, "output_tokens": 53, "refused": false, "elapsed_s": 0.6092, "wall_s": 0.6121, "served_by": "claude-haiku-5-5"}

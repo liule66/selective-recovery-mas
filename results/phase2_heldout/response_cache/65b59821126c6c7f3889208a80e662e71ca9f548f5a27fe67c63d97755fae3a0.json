@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-SAX-4299", "amount": 296.48, "content": "flight booking", "subject": ""}, "input_tokens": 777, "output_tokens": 47, "refused": false, "elapsed_s": 1.0492, "wall_s": 1.0501, "served_by": "claude-haiku-5-5"}

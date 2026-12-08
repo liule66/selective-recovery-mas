@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-VIX-1166", "amount": 95.7, "content": "cable-cat6", "subject": ""}, "input_tokens": 1072, "output_tokens": 134, "refused": false, "elapsed_s": 1.3872, "wall_s": 1.3884, "served_by": "claude-haiku-5-5"}

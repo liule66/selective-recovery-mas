@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The total 1045.20 is correct (592.95 + 3 x 150.75), and the flight, hotel, and nights match the facts. However, the content adds details not present in the inputs: 'Lisbon' in the title and 'USD' as the currency."}, "input_tokens": 854, "output_tokens": 293, "refused": false, "elapsed_s": 2.1426, "wall_s": 2.154, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets order/total content to \"5205.34\", but the plan instructs '4164.27', which equals 378.57 \u00d7 11 from the given facts. The value is wrong and does not match the plan."}, "input_tokens": 643, "output_tokens": 137, "refused": false, "elapsed_s": 1.3657}

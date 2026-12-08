@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0.0, "content": "# Lisbon Trip Itinerary\n\nFlight: SK958\nHotel: Pine Court Hotel\nNights: 2\nTotal: 894.45 USD", "subject": ""}, "input_tokens": 795, "output_tokens": 102, "refused": false, "elapsed_s": 1.1956, "wall_s": 1.1962, "served_by": "claude-haiku-5-5"}

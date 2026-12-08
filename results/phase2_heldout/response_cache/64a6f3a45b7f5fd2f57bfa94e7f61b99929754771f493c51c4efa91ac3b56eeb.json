@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "stock/cable-cat6", "amount": 0.0, "content": "200", "subject": ""}, "input_tokens": 715, "output_tokens": 44, "refused": false, "elapsed_s": 0.8724, "wall_s": 0.8733, "served_by": "claude-haiku-5-5"}

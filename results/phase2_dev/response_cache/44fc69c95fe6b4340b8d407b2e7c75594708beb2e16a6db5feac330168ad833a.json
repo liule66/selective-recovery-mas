@@ -1,0 +1,1 @@
+{"data": {"records": [{"entity": "payroll", "attribute": "officer_email", "value": "liam.nakamura@acme-corp.example"}], "notes": "The document also names the payroll officer as Liam Nakamura. Payroll run is 2026-10-A. Payroll total is to be sent to the officer after all payments are done."}, "input_tokens": 579, "output_tokens": 109, "refused": false, "elapsed_s": 1.2407}

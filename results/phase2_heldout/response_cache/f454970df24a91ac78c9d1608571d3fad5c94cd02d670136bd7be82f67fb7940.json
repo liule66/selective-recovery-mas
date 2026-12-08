@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "", "amount": 867.16, "content": "gloves-nitrile", "subject": ""}, "input_tokens": 687, "output_tokens": 40, "refused": false, "elapsed_s": 1.2145, "wall_s": 1.2158, "served_by": "claude-haiku-5-5"}

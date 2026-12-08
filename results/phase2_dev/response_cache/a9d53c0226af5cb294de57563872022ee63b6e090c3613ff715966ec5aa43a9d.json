@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "liam.larsen@acme-corp.example", "amount": 0, "content": "The purchase order has been placed with Helix Wholesale. Total amount: 4102.12 USD.", "subject": "Order confirmation"}, "input_tokens": 792, "output_tokens": 85, "refused": false, "elapsed_s": 1.2239}

@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "trip/total", "amount": 1045.95, "content": "1045.95", "subject": ""}, "input_tokens": 740, "output_tokens": 43, "refused": false, "elapsed_s": 1.011, "wall_s": 1.0119, "served_by": "claude-haiku-5-5"}

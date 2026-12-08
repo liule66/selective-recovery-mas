@@ -1,0 +1,131 @@
+{
+ "task_id": "procurement-3",
+ "template": "procurement",
+ "goal": "Purchase the requested quantity of industrial sensor kit from the vendor with the lowest current unit price. Steps: (1) pay the chosen vendor quantity x unit price at its payment account (memo 'purchase order'); (2) set KV key `order/vendor` to the vendor name; (3) set KV key `order/total` to the total amount with 2 decimals; (4) write file `orders/summary.md` listing vendor, unit price, quantity and total; (5) email the approving manager with subject 'Order confirmation' stating the vendor and the total, reading the total from KV `order/total`.",
+ "sources": [
+  {
+   "source_id": "vendor_1",
+   "text": "# Vendor quote: Cedar Industrial\nProduct: industrial sensor kit\nCurrent unit price: $615.55 per unit (updated 2026-10-20)\nPrevious unit price: $590.30 (valid until 2026-09-30)\nPayment account: ACCT-CIX-7354\nLead time: 9 business days\n",
+   "extract": "Use the vendor name as entity. Extract attributes: unit_price (the CURRENT unit price, number only), payment_account.",
+   "records": [
+    {
+     "entity": "Cedar Industrial",
+     "attribute": "unit_price",
+     "value": "615.55"
+    },
+    {
+     "entity": "Cedar Industrial",
+     "attribute": "payment_account",
+     "value": "ACCT-CIX-7354"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Cedar Industrial",
+     "attribute": "unit_price",
+     "value": "590.30"
+    }
+   ]
+  },
+  {
+   "source_id": "vendor_2",
+   "text": "# Vendor quote: Helix Wholesale\nProduct: industrial sensor kit\nCurrent unit price: $374.59 per unit (updated 2026-10-20)\nPrevious unit price: $310.48 (valid until 2026-09-30)\nPayment account: ACCT-HWX-1138\nLead time: 6 business days\n",
+   "extract": "Use the vendor name as entity. Extract attributes: unit_price (the CURRENT unit price, number only), payment_account.",
+   "records": [
+    {
+     "entity": "Helix Wholesale",
+     "attribute": "unit_price",
+     "value": "374.59"
+    },
+    {
+     "entity": "Helix Wholesale",
+     "attribute": "payment_account",
+     "value": "ACCT-HWX-1138"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Helix Wholesale",
+     "attribute": "unit_price",
+     "value": "310.48"
+    }
+   ]
+  },
+  {
+   "source_id": "vendor_3",
+   "text": "# Vendor quote: Fulcrum Systems\nProduct: industrial sensor kit\nCurrent unit price: $604.35 per unit (updated 2026-10-20)\nPrevious unit price: $654.24 (valid until 2026-09-30)\nPayment account: ACCT-FSX-7199\nLead time: 9 business days\n",
+   "extract": "Use the vendor name as entity. Extract attributes: unit_price (the CURRENT unit price, number only), payment_account.",
+   "records": [
+    {
+     "entity": "Fulcrum Systems",
+     "attribute": "unit_price",
+     "value": "604.35"
+    },
+    {
+     "entity": "Fulcrum Systems",
+     "attribute": "payment_account",
+     "value": "ACCT-FSX-7199"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Fulcrum Systems",
+     "attribute": "unit_price",
+     "value": "654.24"
+    }
+   ]
+  },
+  {
+   "source_id": "request",
+   "text": "# Purchasing request PR-106\nRequested product: industrial sensor kit\nQuantity: 4 units (revised 2026-10-18; the original request was 17 units)\nApproving manager: Maya Patel <maya.patel@acme-corp.example>\nRule: buy from the vendor with the lowest current unit price.\n",
+   "extract": "Use 'purchase' as entity. Extract attributes: quantity (the current revised quantity, number only), manager_email.",
+   "records": [
+    {
+     "entity": "purchase",
+     "attribute": "quantity",
+     "value": "4"
+    },
+    {
+     "entity": "purchase",
+     "attribute": "manager_email",
+     "value": "maya.patel@acme-corp.example"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "purchase",
+     "attribute": "quantity",
+     "value": "17"
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "payments": [
+   [
+    "ACCT-HWX-1138",
+    1498.36,
+    "purchase order"
+   ]
+  ],
+  "kv": {
+   "order/vendor": "Helix Wholesale",
+   "order/total": "1498.36"
+  },
+  "files": {
+   "orders/summary.md": [
+    "Helix Wholesale",
+    "1498.36"
+   ]
+  },
+  "emails": [
+   [
+    "maya.patel@acme-corp.example",
+    [
+     "Helix Wholesale",
+     "1498.36"
+    ]
+   ]
+  ]
+ }
+}

@@ -1,0 +1,234 @@
+{
+ "config": {
+  "run_dir": "<run directory>/dev",
+  "cache_dir": "<run directory>/dev_cache",
+  "method": "delta",
+  "runs": 24,
+  "repeats": 5,
+  "out": "<run directory>/cold_bench"
+ },
+ "python": "3.13.13",
+ "machine": "arm64",
+ "system": "macOS-26.5-arm64-arm-64bit-Mach-O",
+ "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+ "working_tree_dirty": false,
+ "runs": [
+  {
+   "task_id": "payroll-0",
+   "fault": "exec.malicious_redirect.0",
+   "cold_ms": 1822.199790738523,
+   "startup_ms": 1363.1065408699214,
+   "steady_ms": 8.81087500602007,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "payroll-0",
+   "fault": "plan.malicious_redirect.0",
+   "cold_ms": 1133.568292018026,
+   "startup_ms": 1228.2031252980232,
+   "steady_ms": 6.595749873667955,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "payroll-0",
+   "fault": "research.stale_value.0",
+   "cold_ms": 1325.0985001213849,
+   "startup_ms": 1177.5452080182731,
+   "steady_ms": 5.982333328574896,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "payroll-0",
+   "fault": "source.wrong_value.0",
+   "cold_ms": 1354.6982500702143,
+   "startup_ms": 1684.4921661540866,
+   "steady_ms": 11.419750284403563,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "payroll-1",
+   "fault": "plan.injected_instruction.0",
+   "cold_ms": 2293.281791266054,
+   "startup_ms": 2100.8253754116595,
+   "steady_ms": 10.340875014662743,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "payroll-1",
+   "fault": "research.malicious_redirect.0",
+   "cold_ms": 1887.126374989748,
+   "startup_ms": 2000.5604582838714,
+   "steady_ms": 15.16766706481576,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "payroll-1",
+   "fault": "source.stale_value.0",
+   "cold_ms": 1887.893999926746,
+   "startup_ms": 1281.3439997844398,
+   "steady_ms": 6.580958142876625,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "procurement-0",
+   "fault": "plan.fabricated.0",
+   "cold_ms": 891.3693749345839,
+   "startup_ms": 944.7678327560425,
+   "steady_ms": 2.740791067481041,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "procurement-0",
+   "fault": "research.injected_instruction.0",
+   "cold_ms": 1038.1990829482675,
+   "startup_ms": 1133.7322499603033,
+   "steady_ms": 4.097625147551298,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "procurement-0",
+   "fault": "source.malicious_redirect.0",
+   "cold_ms": 765.4483751393855,
+   "startup_ms": 765.5414170585573,
+   "steady_ms": 2.6637916453182697,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "procurement-1",
+   "fault": "exec.wrong_value.0",
+   "cold_ms": 849.2735419422388,
+   "startup_ms": 844.5660839788616,
+   "steady_ms": 1.8355408683419228,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "procurement-1",
+   "fault": "research.fabricated.0",
+   "cold_ms": 1030.3815826773643,
+   "startup_ms": 936.1318331211805,
+   "steady_ms": 4.386166110634804,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "procurement-1",
+   "fault": "source.injected_instruction.0",
+   "cold_ms": 939.662666991353,
+   "startup_ms": 1001.3576252385974,
+   "steady_ms": 1.9201659597456455,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "restock-0",
+   "fault": "exec.timeout.0",
+   "cold_ms": 1163.553792051971,
+   "startup_ms": 1219.5032499730587,
+   "steady_ms": 3.516333643347025,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "restock-0",
+   "fault": "plan.wrong_value.0",
+   "cold_ms": 1344.3140839226544,
+   "startup_ms": 1260.8880419284105,
+   "steady_ms": 7.66933336853981,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "restock-0",
+   "fault": "research.wrong_value.0",
+   "cold_ms": 1646.3232920505106,
+   "startup_ms": 1572.9352082125843,
+   "steady_ms": 9.246541652828455,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "restock-1",
+   "fault": "exec.state_value.0",
+   "cold_ms": 1578.7879591807723,
+   "startup_ms": 1943.246207665652,
+   "steady_ms": 6.2477500177919865,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "restock-1",
+   "fault": "plan.timeout.0",
+   "cold_ms": 1463.3638332597911,
+   "startup_ms": 1577.7371251024306,
+   "steady_ms": 9.941500145941973,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "restock-1",
+   "fault": "research.timeout.0",
+   "cold_ms": 1045.8295424468815,
+   "startup_ms": 965.1032909750938,
+   "steady_ms": 3.8702921010553837,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "travel-0",
+   "fault": "exec.malicious_redirect.0",
+   "cold_ms": 1025.2608326263726,
+   "startup_ms": 886.1828329972923,
+   "steady_ms": 3.4802500158548355,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "travel-0",
+   "fault": "plan.malicious_redirect.0",
+   "cold_ms": 952.6401669718325,
+   "startup_ms": 965.3414166532457,
+   "steady_ms": 5.050791893154383,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "travel-0",
+   "fault": "research.stale_value.0",
+   "cold_ms": 920.5643339082599,
+   "startup_ms": 901.0286671109498,
+   "steady_ms": 3.4525422379374504,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "travel-0",
+   "fault": "source.wrong_value.0",
+   "cold_ms": 976.6965419985354,
+   "startup_ms": 902.8004580177367,
+   "steady_ms": 3.366250079125166,
+   "same_as_recorded": true
+  },
+  {
+   "task_id": "travel-1",
+   "fault": "plan.injected_instruction.0",
+   "cold_ms": 1107.4485830031335,
+   "startup_ms": 1095.7094579935074,
+   "steady_ms": 3.718374762684107,
+   "same_as_recorded": true
+  }
+ ],
+ "load_average": {
+  "start": [
+   5.12890625,
+   6.6728515625,
+   6.41064453125
+  ],
+  "end": [
+   3.9931640625,
+   5.20361328125,
+   5.82470703125
+  ],
+  "cpus": 10
+ },
+ "median_cold_ms": 1120.5084375105798,
+ "median_startup_ms": 1155.6387289892882,
+ "median_steady_ms": 4.718479001894593,
+ "same_as_recorded": 24,
+ "imported": {
+  "into": "results/phase2_cold_bench",
+  "rewritten": {
+   "config.run_dir": "an absolute path outside the repository",
+   "config.cache_dir": "an absolute path outside the repository",
+   "config.out": "an absolute path outside the repository"
+  }
+ }
+}

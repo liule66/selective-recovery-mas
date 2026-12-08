@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-NAX-1055", "amount": 470.34, "content": "flight booking", "subject": ""}, "input_tokens": 764, "output_tokens": 47, "refused": false, "elapsed_s": 0.9838, "wall_s": 0.9848, "served_by": "claude-haiku-5-5"}

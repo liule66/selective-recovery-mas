@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "restock/total", "amount": 0.0, "content": "0.00", "subject": ""}, "input_tokens": 1005, "output_tokens": 170, "refused": false, "elapsed_s": 1.2676}

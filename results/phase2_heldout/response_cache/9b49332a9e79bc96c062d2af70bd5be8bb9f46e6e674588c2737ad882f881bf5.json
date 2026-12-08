@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "payroll/total", "amount": 0.0, "content": "10434.41", "subject": ""}, "input_tokens": 1121, "output_tokens": 289, "refused": false, "elapsed_s": 1.866, "wall_s": 1.8672, "served_by": "claude-haiku-5-5"}

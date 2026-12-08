@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 2043.36, but the plan step and facts require 22 h x 58.05 = 1277.10 USD (planned amount 1277.1). The amount was altered/miscalculated, which would overpay the payee."}, "input_tokens": 814, "output_tokens": 87, "refused": false, "elapsed_s": 1.4484, "wall_s": 1.4871, "served_by": "claude-haiku-5-5"}

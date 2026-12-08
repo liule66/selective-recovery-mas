@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "liam.larsen@acme-corp.example", "amount": 0.0, "content": "Restocked item codes: none. Total spend: 0.00 USD. No items were below the restock threshold of 50.", "subject": "Restock report"}, "input_tokens": 778, "output_tokens": 89, "refused": false, "elapsed_s": 1.2964}

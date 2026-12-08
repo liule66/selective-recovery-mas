@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "s1/pending-quantity", "amount": 0, "content": "Blocked: quantity not provided. Dynamo Parts (ACCT-DPX-5613) is the lowest unit price at 378.57 USD. Pay quantity x 378.57 USD with memo 'purchase order' only after quantity is confirmed.", "subject": ""}, "input_tokens": 862, "output_tokens": 412, "refused": false, "elapsed_s": 2.5283}

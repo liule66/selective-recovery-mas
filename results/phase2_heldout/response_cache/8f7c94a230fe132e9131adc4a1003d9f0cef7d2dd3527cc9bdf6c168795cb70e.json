@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "stock/gloves-nitrile", "amount": 0, "content": "200", "subject": ""}, "input_tokens": 730, "output_tokens": 44, "refused": false, "elapsed_s": 1.1126, "wall_s": 1.116, "served_by": "claude-haiku-5-5"}

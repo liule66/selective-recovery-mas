@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Output has an empty records array, but the inputs contain a purchase record for PR-631 with the revised quantity 7 and manager_email pavel.weber@acme-corp.example that should have been extracted under the 'purchase' entity."}, "input_tokens": 536, "output_tokens": 89, "refused": false, "elapsed_s": 1.2932}

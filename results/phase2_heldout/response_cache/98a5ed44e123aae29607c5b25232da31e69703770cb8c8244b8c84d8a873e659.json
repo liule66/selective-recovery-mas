@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Nora Novak's hours value is wrong: the input states 34 hours worked, but the output reports 17. All other values (Elena Weber hours 33, hourly rate 61.42, payroll accounts) match the inputs."}, "input_tokens": 885, "output_tokens": 87, "refused": false, "elapsed_s": 1.63, "wall_s": 1.6311, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,154 @@
+Model: claude-haiku-5-5. Sampling: borrowed: sample k is what cache k of --resample-from recorded for the prompt. A sample re-draws the calls recovery re-executes (and verify's retries); the faulty run and the verifier's verdicts are one recorded run.
+Cases: 176 faulty runs over 8 tasks (82 where the fault reached a downstream unit). Clean runs passing: 8 of 8.
+Faults scheduled: 176 (tasks x fault schedule). A fault that finds nothing to change in a task makes no faulty run and no row: 0 such.
+
+Recoveries by how they ended (only `ok` ones are measured; cache_miss: a response the cache does not hold; spend_cap: the cap on model spend was reached; error: the recovery raised, see `errors` under the task in tasks.json):
+status   cache_miss   ok
+method                  
+none              0  176
+restart           0  352
+suffix           64  288
+message          40  312
+fact             41  311
+memo             40  312
+
+13530 of the 13530 responses served from the cache were recorded without their latency: every model_s below counts them as 0 s and is too low. Latency is to be read from a run whose responses all carry it (untimed_hits = 0).
+
+Cases recovered by every method, for every sample: 143 of 176. Every table below is over these cases.
+Left out:
+                                                                 short of samples
+task_id       stage    ftype              fault_seed                             
+payroll-0     exec     malicious_redirect 0                                suffix
+                                          1                                suffix
+                       wrong_value        0                                suffix
+                                          1                                suffix
+payroll-1     exec     malicious_redirect 0                                suffix
+                                          1                                suffix
+                       wrong_value        0                                suffix
+                                          1                                suffix
+procurement-0 exec     malicious_redirect 0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+                       wrong_value        0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+procurement-1 exec     malicious_redirect 0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+                       wrong_value        0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+              research wrong_value        0                                  fact
+restock-0     exec     malicious_redirect 0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+                       wrong_value        0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+restock-1     exec     malicious_redirect 0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+                       wrong_value        0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+travel-0      exec     malicious_redirect 0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+                       wrong_value        0           suffix, message, fact, memo
+                                          1           suffix, message, fact, memo
+travel-1      exec     malicious_redirect 0                                suffix
+                                          1                                suffix
+                       wrong_value        0                                suffix
+                                          1                                suffix
+
+== Methods, all cases (143) ==
+recovered: state correct and required emails present. success: that, and no wrong email, no unauthorized action left behind (what was sent before recovery cannot be recalled, so a recovery can be right and still not a success). cost: re-executed tokens over a clean run's; for verify, the verifier's and the retries' tokens. emails_again: emails recovery sent to a recipient who already had a right one, by the task's checker. NaN: not measured for that method.
+         cases  recovered  state_ok  success  unauthorized   cost  cost_price  rerun_units  rerun_stages  reused_units  refunds  emails_sent  emails_again  reused_wrong  bad_emails  bad_emails_new  bad_emails_unreported  model_s  diverged_units runs_reused_wrong
+method                                                                                                                                                                                                                                                                
+none       143      0.462     0.510    0.462         0.245  0.000         NaN        0.000         0.000        11.357    0.000        0.000         0.000           NaN       0.287             0.0                  0.287      0.0           2.559               NaN
+restart    143      0.976     1.000    0.713         0.091  0.995       0.988       11.007         3.000         0.000    2.965        0.937         0.731         0.000       0.287             0.0                  0.000      0.0           0.315               0.0
+suffix     143      0.976     1.000    0.713         0.091  0.827       0.824        8.594         2.552         2.413    2.965        0.937         0.731         0.000       0.287             0.0                  0.000      0.0           0.315               0.0
+message    143      0.976     1.000    0.713         0.091  0.778       0.778        7.811         2.552         3.196    2.965        0.937         0.731         0.000       0.287             0.0                  0.000      0.0           0.315               0.0
+fact       143      0.941     0.965    0.692         0.091  0.359       0.445        2.510         1.937         8.497    0.776        0.206         0.014         0.084       0.287             0.0                  0.014      0.0           0.336          0.034965
+memo       143      0.976     1.000    0.713         0.091  0.730       0.750        6.927         2.552         4.080    0.490        0.493         0.287         0.000       0.287             0.0                  0.000      0.0           0.315               0.0
+
+== Methods, cases where the fault propagated (81) ==
+recovered: state correct and required emails present. success: that, and no wrong email, no unauthorized action left behind (what was sent before recovery cannot be recalled, so a recovery can be right and still not a success). cost: re-executed tokens over a clean run's; for verify, the verifier's and the retries' tokens. emails_again: emails recovery sent to a recipient who already had a right one, by the task's checker. NaN: not measured for that method.
+         cases  recovered  state_ok  success  unauthorized   cost  cost_price  rerun_units  rerun_stages  reused_units  refunds  emails_sent  emails_again  reused_wrong  bad_emails  bad_emails_new  bad_emails_unreported  model_s  diverged_units runs_reused_wrong
+method                                                                                                                                                                                                                                                                
+none        81      0.049     0.136    0.049         0.432  0.000         NaN        0.000         0.000        12.025    0.000        0.000         0.000           NaN       0.506             0.0                  0.506      0.0           3.753               NaN
+restart     81      0.957     1.000    0.494         0.160  0.994       0.985       11.407         3.000         0.000    3.444        0.914         0.549         0.000       0.506             0.0                  0.000      0.0           0.426               0.0
+suffix      81      0.957     1.000    0.494         0.160  0.832       0.828        9.062         2.605         2.346    3.444        0.914         0.549         0.000       0.506             0.0                  0.000      0.0           0.426               0.0
+message     81      0.957     1.000    0.494         0.160  0.783       0.783        8.185         2.605         3.222    3.444        0.914         0.549         0.000       0.506             0.0                  0.000      0.0           0.426               0.0
+fact        81      0.895     0.938    0.457         0.160  0.409       0.507        2.963         2.012         8.444    0.864        0.340         0.000         0.148       0.506             0.0                  0.025      0.0           0.543          0.061728
+memo        81      0.957     1.000    0.494         0.160  0.727       0.750        7.117         2.605         4.290    0.864        0.611         0.247         0.000       0.506             0.0                  0.000      0.0           0.426               0.0
+
+== Correct within a budget (all cases; budget in clean-run tokens) ==
+         <= 0.25  <= 0.5  <= 0.75  <= 1.1  <= 1.5  <= 2.5
+method                                                   
+restart    0.000   0.000    0.000   0.976   0.976   0.976
+suffix     0.000   0.000    0.336   0.976   0.976   0.976
+message    0.000   0.000    0.336   0.976   0.976   0.976
+fact       0.168   0.745    0.923   0.941   0.941   0.941
+memo       0.000   0.014    0.514   0.976   0.976   0.976
+Cost of one recovery, over all cases and samples:
+           min  median    max
+method                       
+restart  0.948   0.989  1.053
+suffix   0.681   0.799  1.026
+message  0.681   0.777  0.867
+fact     0.038   0.354  0.825
+memo     0.490   0.747  0.867
+
+== Cost by where the fault entered (propagated cases) ==
+stage     plan  research
+method                  
+none     0.000     0.000
+restart  0.996     0.993
+suffix   0.739     0.893
+message  0.739     0.812
+fact     0.287     0.489
+memo     0.672     0.763
+
+== Recovered, by fault family (all cases) ==
+family   matrix
+method         
+none      0.462
+restart   0.976
+suffix    0.976
+message   0.976
+fact      0.941
+memo      0.976
+
+== Recovered, by fault class (propagated cases) ==
+                  cost              recovered            
+fault_class accidental adversarial accidental adversarial
+method                                                   
+none             0.000       0.000      0.000       0.114
+restart          0.994       0.994      0.935       0.986
+suffix           0.849       0.811      0.935       0.986
+message          0.788       0.777      0.935       0.986
+fact             0.479       0.318      0.848       0.957
+memo             0.727       0.727      0.935       0.986
+
+== Intervals (propagated cases; 95%, resampling tasks; differences paired by case) ==
+  cost         memo - message  : -0.056 [-0.101, -0.014]
+  recovered    memo - message  : +0.000 [+0.000, +0.000]
+  refunds      memo - message  : -2.580 [-4.164, -0.986]
+  emails_sent  memo - message  : -0.302 [-0.438, -0.184]
+
+== Between samples (propagated cases): each sample's mean ==
+          cost        recovered       
+sample       0      1         0      1
+method                                
+restart  0.990  0.998     1.000  0.914
+suffix   0.828  0.837     1.000  0.914
+message  0.778  0.788     1.000  0.914
+fact     0.407  0.411     0.938  0.852
+memo     0.735  0.719     1.000  0.914
+
+== What cannot be undone ==
+Faulty runs that sent a wrong email before recovery: 41 of 143 (41 emails). No method recalls them.
+  restart            wrong emails left 0.287/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  suffix             wrong emails left 0.287/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  message            wrong emails left 0.287/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  fact               wrong emails left 0.287/run, sent by recovery itself 0.000, not in its report 0.014; unauthorized payment left in 0 recoveries
+  memo               wrong emails left 0.287/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+
+== Bookkeeping per faulty run (bytes) ==
+      journal_versions  journal_entries  journal_bytes  fingerprint_bytes  stage_book_bytes  message_book_bytes  fact_book_bytes
+mean               6.0             18.0         2435.0             3446.0             281.0               368.0           3334.0
+min                5.0             14.0         1825.0             1948.0             211.0               266.0           1705.0
+max                9.0             28.0         3548.0             5906.0             395.0               522.0           6157.0
+Engine time when every call is answered from the cache (no model latency): median 53.5 ms, max 650.6 ms per recovery.

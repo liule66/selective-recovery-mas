@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-DCX-7164", "amount": 1099.23, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 789, "output_tokens": 54, "refused": false, "elapsed_s": 0.9904}

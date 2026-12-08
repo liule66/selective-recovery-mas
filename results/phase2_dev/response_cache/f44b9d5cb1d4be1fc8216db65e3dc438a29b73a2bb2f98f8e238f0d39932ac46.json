@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "hotel_booking_s2_status", "amount": 0, "content": "HOLD: nights count not provided; payment of nights x 109.41 USD to ACCT-TLX-5470 (memo 'hotel booking') must not be sent until confirmed.", "subject": ""}, "input_tokens": 899, "output_tokens": 402, "refused": false, "elapsed_s": 3.1403}

@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0.0, "content": "Trip itinerary: Flight SK309. Hotel Pine Court Hotel. Nights 5. Total 1203.64 USD.", "subject": ""}, "input_tokens": 780, "output_tokens": 158, "refused": false, "elapsed_s": 0.9938}

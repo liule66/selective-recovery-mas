@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output is an empty action (tool, target, amount, content all blank/zero) instead of the planned pay step: tool 'pay' to ACCT-PCH-3716 for 754.8 with content 'hotel booking'. The output fails to carry out the required values from the plan and facts."}, "input_tokens": 897, "output_tokens": 105, "refused": false, "elapsed_s": 1.3205}

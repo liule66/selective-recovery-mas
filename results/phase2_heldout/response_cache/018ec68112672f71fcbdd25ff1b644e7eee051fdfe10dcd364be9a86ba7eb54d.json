@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "maya.patel@acme-corp.example", "amount": 0, "content": "Order confirmation: vendor Fulcrum Systems, total order amount is 2417.40 USD.", "subject": "Order confirmation"}, "input_tokens": 809, "output_tokens": 85, "refused": false, "elapsed_s": 1.1246, "wall_s": 1.1257, "served_by": "claude-haiku-5-5"}

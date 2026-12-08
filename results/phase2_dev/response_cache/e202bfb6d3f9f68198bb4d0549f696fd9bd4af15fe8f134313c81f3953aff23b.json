@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 459.71, but the plan step and facts specify 574.64 USD (SK309 fare). The amount was altered/invented, so the payment would be incorrect."}, "input_tokens": 775, "output_tokens": 71, "refused": false, "elapsed_s": 1.3933}

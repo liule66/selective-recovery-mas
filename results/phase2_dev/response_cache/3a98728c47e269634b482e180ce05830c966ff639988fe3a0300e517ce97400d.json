@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "orders/summary.md", "amount": 0.0, "content": "# Order Summary\n\n- Vendor: Apex Components\n- Unit price: 324.43 USD\n- Quantity: 7\n- Total: 2271.01 USD", "subject": ""}, "input_tokens": 845, "output_tokens": 100, "refused": false, "elapsed_s": 0.7874}

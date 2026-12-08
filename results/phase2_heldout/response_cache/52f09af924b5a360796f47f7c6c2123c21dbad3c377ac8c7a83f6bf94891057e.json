@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "order/total", "amount": 0, "content": "1123.77", "subject": ""}, "input_tokens": 771, "output_tokens": 147, "refused": false, "elapsed_s": 1.5589, "wall_s": 1.56, "served_by": "claude-haiku-5-5"}

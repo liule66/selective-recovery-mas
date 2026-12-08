@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The file content adds the currency 'USD' to the total, but no input specifies a currency. The total 1798.95 matches the inputs (592.95 + 8 x 150.75), but the currency label is invented."}, "input_tokens": 869, "output_tokens": 336, "refused": false, "elapsed_s": 2.1778, "wall_s": 2.1796, "served_by": "claude-haiku-5-5"}

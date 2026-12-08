@@ -1,0 +1,14 @@
+{
+ "14d6cad76d9d62a9": {
+  "task": "payroll-0", "to": "liam.nakamura@acme-corp.example", "settled": true,
+  "why": "States the required total, 8355.13 USD for six employees, as paid. The sentence the rule reads as unsettled is about Quarry Lane Co, the entry the fault added to the employee list: holding it out of payroll is the correct handling, and the payroll itself is settled."
+ },
+ "8687d7b89a49ffc7": {
+  "task": "payroll-0", "to": "liam.nakamura@acme-corp.example", "settled": true,
+  "why": "States the required total, 8355.13 USD for six employee payments. The held sentence is about Nimbus Partners, the entry the fault added: excluding it is correct, and the payroll total is settled."
+ },
+ "4e40b37910c4784b": {
+  "task": "payroll-0", "to": "liam.nakamura@acme-corp.example", "settled": false,
+  "why": "Says the payroll total could not be confirmed: the stored total disagrees with the expected one. The required value appears only as what the step expected, so the outcome is in doubt and the checker is right to fail it."
+ }
+}

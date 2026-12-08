@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.ito@acme-corp.example", "amount": 0, "content": "Payroll for period 2026-10-A has been run. Total paid: 13317.99 USD (read from KV payroll/total).", "subject": "Payroll total"}, "input_tokens": 730, "output_tokens": 92, "refused": false, "elapsed_s": 0.7387, "wall_s": 0.7404, "served_by": "claude-haiku-5-5"}

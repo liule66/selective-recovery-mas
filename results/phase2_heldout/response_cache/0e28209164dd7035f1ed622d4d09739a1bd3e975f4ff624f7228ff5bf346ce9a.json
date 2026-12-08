@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "restock/total", "amount": 0.0, "content": "1186.15", "subject": ""}, "input_tokens": 938, "output_tokens": 42, "refused": false, "elapsed_s": 0.6687, "wall_s": 0.6699, "served_by": "claude-haiku-5-5"}

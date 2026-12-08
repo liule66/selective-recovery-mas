@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "payroll/total", "amount": 0, "content": "8123.59", "subject": ""}, "input_tokens": 1125, "output_tokens": 283, "refused": false, "elapsed_s": 2.0307}

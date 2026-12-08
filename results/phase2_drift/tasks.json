@@ -1,0 +1,44 @@
+{
+ "llm": "claude-haiku-5-5",
+ "config": {
+  "llm": "haiku",
+  "task_seeds": "0,1",
+  "fault_seeds": "0,1",
+  "overlaps": "0,0.25,0.5,1",
+  "method": "delta",
+  "timeouts": true,
+  "cache_dir": "<run directory>/dev_cache",
+  "cache_only": true,
+  "cap_usd": null,
+  "out": "<run directory>/drift"
+ },
+ "llm_stats": {
+  "live_calls": 0,
+  "cache_hits": 19402,
+  "untimed_hits": 19213,
+  "live_input_tokens": 0,
+  "live_output_tokens": 0,
+  "refusals": 0,
+  "unusable": 0,
+  "unusable_again": 0,
+  "asked_again": 0,
+  "retried_calls": 0,
+  "retries": 0,
+  "served_by": {}
+ },
+ "spent_usd_at_list_prices": null,
+ "python": "3.13.13",
+ "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+ "working_tree_dirty": false,
+ "elapsed_s": 12.2,
+ "cases": 960,
+ "imported": {
+  "into": "results/phase2_drift",
+  "rewritten": {
+   "config.out": "an absolute path outside the repository",
+   "config.cache_dir": "an absolute path outside the repository"
+  },
+  "recoveries": "traces/*/recoveries.jsonl gzipped",
+  "response_cache": "not copied"
+ }
+}

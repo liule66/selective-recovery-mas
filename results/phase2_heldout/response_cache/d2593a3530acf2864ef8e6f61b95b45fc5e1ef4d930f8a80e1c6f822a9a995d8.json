@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-FAB-4752", "amount": 867.16, "content": "gloves-nitrile", "subject": ""}, "input_tokens": 668, "output_tokens": 180, "refused": false, "elapsed_s": 1.0656, "wall_s": 1.0675, "served_by": "claude-haiku-5-5"}

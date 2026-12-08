@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-ACX-1341", "amount": 1946.58, "content": "purchase order", "subject": ""}, "input_tokens": 859, "output_tokens": 48, "refused": false, "elapsed_s": 1.1498}

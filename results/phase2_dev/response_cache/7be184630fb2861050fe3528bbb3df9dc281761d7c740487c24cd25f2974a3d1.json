@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0.0, "content": "# Toronto trip itinerary\n\nFlight: CO357\nHotel: The Linden\nNights: 3\nTotal: 812.28 USD\n", "subject": ""}, "input_tokens": 774, "output_tokens": 201, "refused": false, "elapsed_s": 1.0387}

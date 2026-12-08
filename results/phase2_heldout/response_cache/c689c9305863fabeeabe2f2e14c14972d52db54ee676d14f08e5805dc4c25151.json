@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Ines Kim's hours are wrong: the input says 36 hours worked, but the output reports 45. All other values (Omar Moreau's hours 27, rates 28.39, accounts) match the inputs."}, "input_tokens": 888, "output_tokens": 82, "refused": false, "elapsed_s": 1.1371, "wall_s": 1.1381, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 3518.06, but the plan step and inputs require 2198.79 (33 h x 66.63 USD). The amount was altered and does not match the computed payroll value, which would overpay by 1319.27."}, "input_tokens": 781, "output_tokens": 85, "refused": false, "elapsed_s": 1.4865}
