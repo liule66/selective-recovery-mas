@@ -54,7 +54,7 @@ from ..trace import fingerprint
 from ..trace.deps import predict, predict_fact_unit_oracle
 from ..trace.trace import Node, Trace, facts_from_records, value_matched
 from ..workflow.runner import RunResult, _clean_call, _clean_records, _clean_steps, _order
-from .effects import same_effect, shown, vocabulary
+from .effects import read_values, same_effect, vocabulary
 from .pinning import patch_problems, pin_plan
 
 TAG = "rec/"  # actor prefix for everything the recovery pass does
@@ -383,9 +383,9 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
                 call = _clean_call(res.data)
                 node = Node(nid, "exec", parents, call, reads=reads, inputs=inputs)
                 cost = spent(node, res)
-                words = vocab | shown(s, state)
+                words = vocab | read_values(state)
                 if old_unit in old_step:
-                    words |= shown(old_step[old_unit], env.values_read(old_unit))
+                    words |= read_values(env.values_read(old_unit))
                 effect = _apply(env, rec, actor, call, old_unit, prev, node, method, words, on_conflict, clock)
                 rec.units.append(UnitRecord(nid, old_unit, "rerun" if old_unit else "new", why,
                                             effect=effect, **cost))

@@ -6,17 +6,23 @@ effect already applied can stay: no refund and second payment, no second email. 
 that differs is applied, after the old effect is withdrawn (or, for email, reported as
 irreversible).
 
-Emails are compared on what they tell the recipient, not on their wording: the recipient, and
-the words that carry the message, in the order they come. Those are every number, the task's
-entities, values, accounts and addresses, and the words of what the two executors were shown
-(`shown`): the step and the state values it read. A greeting may differ; "on hold" where the
-other says a total may not.
+Emails are compared on the data they carry, not on their wording: the recipient, and in the
+order they come, every number, every account, address and code, and every task value named.
+Task values are the entities and values of the facts of both runs and the state values either
+executor read (`read_values`). A greeting may differ, and so may "Purchase order confirmed"
+and "Order confirmed"; "on hold" where the other says a total may not.
 
-The comparison errs towards "different". Treating two emails that say the same as different
-costs a second email, which is reported; treating two that differ as the same would leave a
-wrong email standing unreported. So every number counts, also one written against a unit
-("7x", "100USD"), and the order counts, because the same amounts against other names is
-another message.
+Wording is left out because a model does not repeat it: two plans word the same message
+differently, and so do two executors of one plan. Counting the words of the step as data
+called nearly nine in ten of the development set's re-executed emails whose data agree
+"different".
+
+Within the data the comparison errs towards "different". Treating two emails that say the same
+as different costs a second email, which is reported; treating two that differ as the same
+would leave a wrong email standing unreported. So every number counts, also one written against
+a unit ("7x", "100USD"), and the order counts, because the same amounts against other names is
+another message. What it cannot see is a change carried by prose alone, in words that are in no
+fact and no state value: "approved" against "declined" between two emails whose data agree.
 """
 
 from __future__ import annotations
@@ -50,12 +56,16 @@ def vocabulary(*fact_lists: Iterable[Fact]) -> set[str]:
     return words
 
 
-def shown(step: dict[str, Any], state: dict[str, str | None]) -> set[str]:
-    """The words of what an executor was shown besides its facts: its step and the state values
-    it read. They join the vocabulary two emails are compared on."""
-    text = "\n".join([str(step.get(k, "")) for k in ("subject", "content", "instruction")]
-                     + [str(v) for v in state.values() if v is not None])
-    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z']+", text)}
+def read_values(state: dict[str, str | None]) -> set[str]:
+    """The state values an executor read, as they would appear in text: each short value whole,
+    and its words. A longer value is a document; its numbers and task values are found anyway."""
+    words = set()
+    for v in state.values():
+        v = norm_num(str(v or "")).strip().lower()
+        if 2 <= len(v) <= 80 and not re.fullmatch(NUMBER, v):
+            words.add(v)
+            words.update(re.findall(r"[a-z][a-z']{2,}", v))
+    return words
 
 
 @lru_cache(maxsize=256)

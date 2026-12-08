@@ -320,13 +320,17 @@ def test_emails_that_differ_in_a_number_a_name_or_their_order_are_different_effe
                  ("Due 2026.10.20", "Due 2026.10.21"), ("Paid 10.00 and 10.00", "Paid 10.00"), ("Tax 5%", "Tax 6%")]:
         assert not same_effect(mail(a), mail(b), vocab), (a, b)
     assert same_effect(mail("Hello. Total: 2,271.00 USD for Apex Components."), mail("Total: $2271 USD for Apex Components"), vocab)
-    # Words the executors were shown join the comparison: "on hold" is not a greeting.
-    from srmas.recovery.effects import shown
+    # State values the executors read are data too: "on hold" is not a greeting.
+    from srmas.recovery.effects import read_values
 
-    words = vocab | shown(step("s5", "send_email", "a@b.example", content="Total: {kv:order/total}", reads=["kv:order/total"]),
-                          {"kv:order/total": "ON HOLD"})
     assert same_effect(mail("Total: ON HOLD"), mail("Total:"), vocab)
-    assert not same_effect(mail("Total: ON HOLD"), mail("Total:"), words)
+    assert not same_effect(mail("Total: ON HOLD"), mail("Total:"), vocab | read_values({"kv:order/total": "ON HOLD"}))
+    assert not same_effect(mail("Shipping: standard"), mail("Shipping: express"),
+                           vocab | read_values({"kv:order/shipping": "standard shipping"})
+                           | read_values({"kv:order/shipping": "express shipping"}))
+    # Wording a model varies from one sample to the next is not data.
+    assert same_effect(mail("Purchase order confirmed. Vendor: Apex Components. Total: 2271.01 USD."),
+                       mail("Order placed with Apex Components, total 2,271.01 USD. Regards."), vocab)
 
 
 def test_a_step_the_faulty_run_did_not_have_does_not_see_what_changed_after_the_run():
