@@ -141,6 +141,16 @@ def main(directory: str) -> None:
             "from a run whose responses all carry it (untimed_hits = 0).")
     if meta.get("failures"):
         say(f"\nFAILED tasks (incomplete data): {meta['failures']}")
+    # A faulty run that raised makes no case, and a check of a clean run that raised is left out of
+    # the clean-run counts below: neither has a row, so they are listed here.
+    stopped = [(t["task_id"], f) for t in meta["tasks"] for f in t.get("faulty_failed", [])]
+    if stopped:
+        say(f"\nFAILED faulty runs (no case, no row): {len(stopped)}: "
+            + "; ".join(f"{tid} {f['fault']} ({f['error_type']}: {f['error'][:80]})" for tid, f in stopped))
+    unchecked = [(t["task_id"], f) for t in meta["tasks"] for f in t.get("clean_verify_failed", [])]
+    if unchecked:
+        say(f"\nFAILED checks of a clean run (left out of the clean-run counts): {len(unchecked)}: "
+            + "; ".join(f"{tid} sample {f['sample']} ({f['error_type']}: {f['error'][:80]})" for tid, f in unchecked))
     df["family"] = family(df)
     methods = ordered(set(df[df.status == "ok"].method))
 
@@ -242,9 +252,11 @@ def main(directory: str) -> None:
         say(fmt(pd.concat([by_family.groupby("family")[cols].mean(), by_family[cols].mean().to_frame("all").T])))
         clean = [c for t in meta["tasks"] for c in t.get("clean_verify", [])]
         if clean:
+            raised = sum(len(t.get("clean_verify_failed", [])) for t in meta["tasks"])
             say(f"On {len(clean)} clean runs: extra tokens {np.mean([c['cost'] for c in clean]):.2f}x, outputs flagged "
                 f"{sum(c['verify_flagged_other'] for c in clean)} of {sum(c['verify_checked'] for c in clean)}, "
-                f"task success {sum(c['success'] for c in clean)} of {len(clean)}.")
+                f"task success {sum(c['success'] for c in clean)} of {len(clean)}"
+                + (f" ({raised} more raised, listed above)." if raised else "."))
 
     patches = []
     for path in sorted((out / "traces").glob("*/recoveries.jsonl*")):

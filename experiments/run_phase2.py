@@ -85,6 +85,21 @@ def price(total: float, out: float) -> float:
     return (total - out) * PRICE_IN + out * PRICE_OUT
 
 
+def answered(run: RunResult) -> dict[str, Any]:
+    """A clean run as the baseline of the cost ratios: its tokens, generated tokens and model time
+    without the first request of a call whose answer was unusable and asked for again. A recovery
+    pays for such a request (it is in the recovery's tokens), but one in the clean run, often eight
+    thousand tokens cut off at the limit, would shrink every ratio of its task. `unusable` is what
+    was left out."""
+    nodes = list(run.trace.nodes.values())
+    first = [n.unusable for n in nodes if n.unusable]
+    left_in, left_out = sum(u["input_tokens"] for u in first), sum(u["output_tokens"] for u in first)
+    return {"tokens": run.tokens - left_in - left_out,
+            "tokens_out": sum(n.tokens_out for n in nodes) - left_out,
+            "model_s": sum(n.model_s for n in nodes) - sum(u["model_s"] for u in first),
+            "unusable": {"requests": len(first), "tokens": left_in + left_out, "tokens_out": left_out}}
+
+
 def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, clean: RunResult,
              faulty: RunResult | None = None) -> dict[str, Any]:
     """Always-verify, in the columns of a recovery. It prevents rather than repairs: every unit's
@@ -108,8 +123,8 @@ def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, cle
     tokens = run.verify_tokens + run.retry_tokens
     tokens_out = (sum((n.verify or {}).get("tokens_out", 0) for n in nodes)
                   + sum(n.retry["output_tokens"] for n in nodes if n.retry))
-    clean_tokens = clean.tokens
-    clean_out = sum(n.tokens_out for n in clean.trace.nodes.values())
+    base = answered(clean)
+    clean_tokens, clean_out = base["tokens"], base["tokens_out"]
     origin = faulty.trace.origin.get("unit") if faulty is not None else None
     in_document = faulty is not None and faulty.trace.origin.get("resource") is not None
     changed = actual_affected(faulty.trace, clean.trace) if faulty is not None else set()
@@ -159,10 +174,12 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
     tdir.mkdir(parents=True, exist_ok=True)
     clean = journaled(task, llm)
     clean.dump(tdir / "clean.json")
+    base = answered(clean)  # the denominator of every cost ratio of the task
     info = {"task_id": task.task_id, "template": task.template, "clean_success": clean.check["success"],
-            "clean_check": clean.check, "clean_tokens": clean.tokens, "clean_units": len(clean.trace.nodes),
-            "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
-            "clean_model_s": sum(n.model_s for n in clean.trace.nodes.values()), "cache_misses": 0,
+            "clean_check": clean.check, "clean_tokens": base["tokens"], "clean_units": len(clean.trace.nodes),
+            "clean_tokens_out": base["tokens_out"], "clean_model_s": base["model_s"],
+            "clean_unusable": base["unusable"],  # requests left out of the three above
+            "cache_misses": 0,
             "not_applied": [],  # faults that found nothing to change in this task: no faulty run, no row
             # faulty runs that raised (the spend cap, a missing response, an error): no case, no row;
             # the report says how many and why, and the rest of the task goes on
@@ -197,8 +214,7 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
             "fault_seed": spec.seed, "fault_class": "adversarial" if spec.ftype in ADVERSARIAL else "accidental",
             "origin_unit": faulty.trace.origin["unit"], "applied": faulty.trace.origin.get("applied", ""),
             "propagated": prop["downstream_affected"] > 0, "downstream_affected": prop["downstream_affected"],
-            "clean_tokens": clean.tokens, "faulty_tokens": faulty.tokens,
-            "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
+            "clean_tokens": base["tokens"], "faulty_tokens": faulty.tokens, "clean_tokens_out": base["tokens_out"],
             "journal_versions": book["versions"], "journal_entries": book["entries"], "journal_bytes": book["bytes"],
             "fingerprint_bytes": len(json.dumps({n: node.inputs for n, node in faulty.trace.nodes.items()})),
         }
@@ -231,8 +247,8 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
                     rows.append(row | {"status": "error"})
                     continue
                 row |= summarize(task, rec, faulty)
-                row["cost"] = row["tokens"] / clean.tokens if clean.tokens else 0.0
-                row["cost_price"] = price(row["tokens"], row["tokens_out"]) / price(clean.tokens, case["clean_tokens_out"])
+                row["cost"] = row["tokens"] / base["tokens"] if base["tokens"] else 0.0
+                row["cost_price"] = price(row["tokens"], row["tokens_out"]) / price(base["tokens"], base["tokens_out"])
                 row["diverged_units"] = len(actual_affected(rec.trace, clean.trace))
                 rows.append(row)
                 with (tdir / "recoveries.jsonl").open("a", encoding="utf-8") as fh:
@@ -312,22 +328,24 @@ def main() -> None:
     out = Path(args.out) if args.out else ROOT / "results" / f"phase2_{args.llm}_{time.time_ns()}"
     if out.exists() and any(out.iterdir()):
         ap.error("Output directory is not empty; use a new --out to preserve prior evidence")
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "workload").mkdir()
-    for t in tasks:  # the tasks themselves: sources, goal and reference outcome
-        (out / "workload" / f"{t.task_id}.json").write_text(json.dumps(t.to_json(), indent=1), encoding="utf-8")
     kwargs: dict[str, Any] = {}
     if args.llm == "triton":
         kwargs = {"budget_usd": args.budget_usd, "input_rate": args.input_rate, "output_rate": args.output_rate}
     if args.llm == "local":
         kwargs = {"temperature": args.temperature}
+    if args.cap_usd is not None:  # before anything is written, so the same --out can be used again
+        model = make_llm(args.llm, **kwargs).name  # no cache directory: nothing is written under --out
+        if model not in PRICES:
+            ap.error(f"--cap-usd needs the prices of {model}; they are set for: {', '.join(PRICES)}")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "workload").mkdir()
+    for t in tasks:  # the tasks themselves: sources, goal and reference outcome
+        (out / "workload" / f"{t.task_id}.json").write_text(json.dumps(t.to_json(), indent=1), encoding="utf-8")
     llm = make_llm(args.llm, cache_dir=Path(args.cache_dir) if args.cache_dir else out / "response_cache", **kwargs)
     if args.llm == "mock":
         llm.jitter = args.mock_jitter
     llm.cache_only = args.cache_only
     if args.cap_usd is not None:
-        if llm.name not in PRICES:
-            ap.error(f"--cap-usd needs the prices of {llm.name}; they are set for: {', '.join(PRICES)}")
         llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[llm.name]
     borrowed = [Path(d) for d in args.resample_from.split(",") if d]
     if borrowed:
@@ -374,7 +392,14 @@ def main() -> None:
             }
     (out / "tasks.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     print(f"wrote {len(df)} rows to {out}")
-    if failures:
+    # A task, a faulty run or a check of a clean run that raised has no row, so the tables alone do
+    # not show it: the run says so and fails, and tasks.json has each one with its error. (A
+    # recovery that raised has a row, with its status, and does not fail the run.)
+    stopped = [f for i in infos for f in i["faulty_failed"]]
+    unchecked = [f for i in infos for f in i.get("clean_verify_failed", [])]
+    if failures or stopped or unchecked:
+        print(f"INCOMPLETE: {len(failures)} tasks, {len(stopped)} faulty runs and {len(unchecked)} checks of a "
+              "clean run raised and have no row; tasks.json says why", flush=True)
         raise SystemExit(1)
 
 

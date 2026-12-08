@@ -57,7 +57,7 @@ class AnthropicLLM(LLM):
                              **timing)
         if response.stop_reason == "max_tokens":
             raise UnusableResponse(f"{self.model} hit max_tokens={self.max_tokens}", usage.input_tokens,
-                                   usage.output_tokens, timing["attempt_s"])
+                                   usage.output_tokens, timing["attempt_s"], timing["retries"], served_by)
         text = next((b.text for b in response.content if b.type == "text"), None)
         try:
             data = json.loads(text) if text is not None else None
@@ -65,5 +65,5 @@ class AnthropicLLM(LLM):
             data = None
         if not isinstance(data, dict):
             raise UnusableResponse(f"{self.model} answered without a JSON object", usage.input_tokens,
-                                   usage.output_tokens, timing["attempt_s"])
+                                   usage.output_tokens, timing["attempt_s"], timing["retries"], served_by)
         return LLMResult(data, usage.input_tokens, usage.output_tokens, served_by=served_by, **timing)

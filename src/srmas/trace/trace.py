@@ -39,6 +39,9 @@ class Node:
     retry: dict[str, Any] | None = None
     inputs: dict[str, str] = field(default_factory=dict)  # input fingerprint, by part (fingerprint.py)
     model_s: float = 0.0  # latency of the model call behind this result, also when it is replayed
+    # A first answer that was unusable, so the call was asked once more: that request's input_tokens,
+    # output_tokens and model_s, which tokens_in, tokens_out and model_s include (LLMResult.unusable).
+    unusable: dict[str, Any] | None = None
 
     @property
     def tokens(self) -> int:

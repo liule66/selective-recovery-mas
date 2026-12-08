@@ -101,6 +101,7 @@ def _fill(node: Node, res: LLMResult) -> None:
     node.cached, node.refused = res.cached, res.refused
     node.elapsed_s = res.elapsed_s
     node.model_s = res.model_s
+    node.unusable = res.unusable
 
 
 def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: bool = False,

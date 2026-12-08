@@ -50,8 +50,9 @@ quietly() { "$@" > /dev/null; }  # the analysis prints its tables; the step line
 mkdir -p "$OUT"
 # The stored-value faults were recorded in their own cache; the matrix and they replay together.
 # A cache that could not be built would turn every later step into missing responses: stop instead.
+# A directory is copied as `dir/.`, not as a list of its files, which can be longer than a command may be.
 rm -rf "$OUT/dev_cache" && cp -R "$FIRST" "$OUT/dev_cache" || { echo "*** copying $FIRST FAILED"; exit 1; }
-cp results/phase1_haiku_shared_state/response_cache/* "$OUT/dev_cache/" || { echo "*** copying the shared-state cache FAILED"; exit 1; }
+cp -R results/phase1_haiku_shared_state/response_cache/. "$OUT/dev_cache/" || { echo "*** copying the shared-state cache FAILED"; exit 1; }
 
 step deterministic python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" \
     --deterministic --shared-state --methods "$METHODS" --workers 8 --out "$OUT/deterministic"
@@ -64,7 +65,7 @@ step tracking_bench python experiments/bench_tracking.py --out "$OUT/tracking_be
 
 # The Phase 2 responses join the cache only now: the two replays above are of Phase 1's alone.
 if [ -d "$DEV_CACHE" ]; then
-    cp "$DEV_CACHE"/*.json "$OUT/dev_cache/" || { echo "*** copying $DEV_CACHE FAILED"; exit 1; }
+    cp -R "$DEV_CACHE"/. "$OUT/dev_cache/" || { echo "*** copying $DEV_CACHE FAILED"; exit 1; }
     step dev python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" $FAULTS \
         --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/dev"
     # A timing, so on its own: a recovery started as a new process against one in a running process.
@@ -81,7 +82,7 @@ if [ -d "$HELD_CACHE" ]; then
     # An imported run leaves out the responses the committed caches already hold, so the held-out
     # responses go on top of the others; where a prompt was answered twice, the held-out answer wins.
     rm -rf "$OUT/held_cache" && cp -R "$OUT/dev_cache" "$OUT/held_cache" || { echo "*** copying the dev cache FAILED"; exit 1; }
-    cp "$HELD_CACHE"/*.json "$OUT/held_cache/" || { echo "*** copying $HELD_CACHE FAILED"; exit 1; }
+    cp -R "$HELD_CACHE"/. "$OUT/held_cache/" || { echo "*** copying $HELD_CACHE FAILED"; exit 1; }
     step heldout python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/held_cache" \
         --task-seeds 2,3 $FAULTS --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/heldout"
     analyse+=(heldout)

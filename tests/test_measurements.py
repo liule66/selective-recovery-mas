@@ -187,25 +187,31 @@ def test_a_verifier_flag_is_classed_by_what_the_flagged_unit_had_to_do_with_the_
     assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (0, 0, 1)
 
 
-def test_a_faulty_run_or_clean_check_that_raises_is_recorded_and_the_task_goes_on(monkeypatch, tmp_path):
-    """The spend cap, or any error, in one faulty run costs that fault its rows and nothing else
-    (fourth blind review): the other faults' rows are kept and the failure is in tasks.json."""
+def _driver(name="run_phase2_under_test"):
     import importlib.util
     from pathlib import Path
 
-    from srmas.llm.base import SpendCapReached
-
     spec = importlib.util.spec_from_file_location(
-        "run_phase2_for_failures", Path(__file__).resolve().parents[1] / "experiments" / "run_phase2.py")
+        name, Path(__file__).resolve().parents[1] / "experiments" / "run_phase2.py")
     driver = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(driver)
+    return driver
+
+
+def test_a_faulty_run_or_clean_check_that_raises_is_recorded_and_the_task_goes_on(monkeypatch, tmp_path):
+    """A faulty run that raises costs its fault the rows, and a check of the clean run that raises is
+    left out of the clean-run counts; both are kept in tasks.json and the task goes on (fourth blind
+    review). The spend cap is reached here inside a model call of the second faulty run, as a live
+    run reaches it: every call after it is stopped too, so the rows of the fault before it are what
+    is left. The check of the clean run is made to raise."""
+    driver = _driver()
     task = next(t for t in make_suite((0,)) if t.task_id == "procurement-0")
-    faults = [FaultSpec("plan", "injected_instruction", 0), FaultSpec("research", "wrong_value", 0)]
+    faults = [FaultSpec("research", "wrong_value", 0), FaultSpec("plan", "injected_instruction", 0)]
     real_journaled, real_verified = driver.journaled, driver.verified
 
     def journaled(task, llm, spec=None):
         if spec is not None and spec.stage == "plan":
-            raise SpendCapReached("model calls so far cost $4.00; the cap is $4.00")
+            llm.cap_usd = llm.spent_usd()  # what has been spent is the cap: the next model call stops
         return real_journaled(task, llm, spec)
 
     def verified(task, llm, spec, salt, clean, faulty=None):
@@ -217,11 +223,70 @@ def test_a_faulty_run_or_clean_check_that_raises_is_recorded_and_the_task_goes_o
     monkeypatch.setattr(driver, "verified", verified)
     rows, info = driver.run_task(task, MockLLM(), faults, ["delta", "restart"], 1, tmp_path, True, False,
                                  verify=True)
-    assert [(f["fault"], f["error_type"]) for f in info["faulty_failed"]] == [(faults[0].label, "SpendCapReached")]
+    assert [(f["fault"], f["error_type"]) for f in info["faulty_failed"]] == [(faults[1].label, "SpendCapReached")]
+    assert "the cap is" in info["faulty_failed"][0]["error"]
     assert [f["error_type"] for f in info["clean_verify_failed"]] == ["RuntimeError"] and not info["clean_verify"]
     assert {r["stage"] for r in rows} == {"research"} and not info["errors"]
     assert sorted(r["method"] for r in rows) == ["delta", "none", "restart", "verify"]
     assert all(r["status"] == "ok" for r in rows)
+
+
+@pytest.mark.parametrize("failed", ["none", "faulty", "clean_check"])
+def test_a_faulty_run_or_clean_check_that_raised_fails_the_run(monkeypatch, tmp_path, capsys, failed):
+    """Neither has a row, so the tables do not show it: the run fails, and says so (fourth blind
+    review), with tasks.json written as always."""
+    import sys
+
+    driver = _driver()
+    error = {"fault": "plan.injected_instruction.0", "sample": 0, "error_type": "SpendCapReached", "error": "cap"}
+
+    def run_task(task, llm, specs, methods, samples, raw_dir, *args, **kwargs):
+        return [], {"task_id": task.task_id, "template": task.template, "clean_success": True,
+                    "faulty_failed": [error] if failed == "faulty" else [],
+                    "clean_verify_failed": [error] if failed == "clean_check" else []}
+
+    monkeypatch.setattr(driver, "run_task", run_task)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["run_phase2", "--templates", "procurement", "--task-seeds", "0",
+                                      "--methods", "delta", "--out", str(out)])
+    if failed == "none":
+        driver.main()
+    else:
+        with pytest.raises(SystemExit) as exc:
+            driver.main()
+        assert exc.value.code == 1 and "INCOMPLETE" in capsys.readouterr().out
+    meta = json.loads((out / "tasks.json").read_text())
+    assert len(meta["tasks"][0]["faulty_failed"]) == (failed == "faulty")
+
+
+def test_a_request_cut_off_in_the_clean_run_is_left_out_of_the_cost_baseline(tmp_path):
+    """The cost ratios divide by the clean run's answered requests (fourth blind review): a first
+    answer cut off at the limit, and asked for again, is paid for but does not shrink every ratio
+    of its task. The recovery itself still counts every request it made."""
+    driver = _driver()
+    task = next(t for t in make_suite((0,)) if t.task_id == "procurement-0")
+    fault = [FaultSpec("research", "wrong_value", 0)]
+
+    class CutOnce(MockLLM):
+        def __init__(self):
+            super().__init__()
+            self.cut = False
+
+        def _call(self, system, user, schema, oracle):
+            if not self.cut:  # the first request of the clean run
+                self.cut = True
+                raise UnusableResponse("hit max_tokens", 1000, 8000, model_s=2.0)
+            return super()._call(system, user, schema, oracle)
+
+    plain_rows, plain = driver.run_task(task, MockLLM(), fault, ["restart"], 1, tmp_path / "plain", True, False)
+    rows, info = driver.run_task(task, CutOnce(), fault, ["restart"], 1, tmp_path / "cut", True, False)
+    assert info["clean_unusable"] == {"requests": 1, "tokens": 9000, "tokens_out": 8000}
+    assert (info["clean_tokens"], info["clean_tokens_out"]) == (plain["clean_tokens"], plain["clean_tokens_out"])
+    assert info["clean_model_s"] < 2.0  # the cut-off request's two seconds are left out too
+    row = next(r for r in rows if r["method"] == "restart")
+    assert row["clean_tokens"] == plain["clean_tokens"]
+    assert row["cost"] == pytest.approx(row["tokens"] / plain["clean_tokens"])
+    assert row["cost"] == pytest.approx(next(r for r in plain_rows if r["method"] == "restart")["cost"])
 
 
 class _Slow(LLM):
@@ -264,8 +329,10 @@ def test_an_unusable_answer_is_asked_again_once_billed_recorded_and_met_again_on
     llm.cap_usd, llm.usd_per_mtok = 1.0, (1.0, 5.0)
     with pytest.raises(UnusableResponse):
         llm.complete("system", "user", {})
-    # Asked once more, under a key of its own; both answers were billed and recorded.
+    # Asked once more, under a key of its own; both answers were billed and recorded, and the second
+    # is counted apart, so that the call is counted once among the first answers.
     assert llm.stats.live_calls == 2 and llm.stats.unusable == 2 and llm.stats.asked_again == 1
+    assert llm.stats.unusable_again == 1
     assert llm.spent_usd() == pytest.approx(0.082)  # twice 1000 in at $1/M and 8000 out at $5/M
     assert len(list(tmp_path.glob("*.json"))) == 2
     replay = CutOff(tmp_path)
@@ -273,8 +340,34 @@ def test_an_unusable_answer_is_asked_again_once_billed_recorded_and_met_again_on
     with pytest.raises(UnusableResponse):
         replay.complete("system", "user", {})
     assert replay.stats.live_calls == 0 and replay.stats.cache_hits == 2 and replay.stats.untimed_hits == 0
+    assert replay.stats.asked_again == 1  # a second request answered from the cache counts too
     with pytest.raises(CacheMiss):
         replay.complete("system", "another prompt", {})
+
+
+def test_the_cap_stops_a_second_request_and_a_replay_of_it_is_a_missing_response(tmp_path):
+    """The cap is checked before the second request as before any other (fourth blind review). A
+    replayed cache that holds the unusable first answer and no second one, because the cap stopped
+    it or the cache was recorded before calls were asked again, makes the call a missing response."""
+    from srmas.llm.base import SpendCapReached
+
+    class CutOff(LLM):
+        name = "cut"
+
+        def _call(self, system, user, schema, oracle):
+            raise UnusableResponse("hit max_tokens", 1000, 8000)
+
+    llm = CutOff(tmp_path)
+    llm.cap_usd, llm.usd_per_mtok = 0.01, (1.0, 5.0)  # the first answer alone costs $0.041
+    with pytest.raises(SpendCapReached):
+        llm.complete("system", "user", {})
+    assert llm.stats.live_calls == 1 and llm.stats.unusable == 1 and llm.stats.asked_again == 0
+    assert len(list(tmp_path.glob("*.json"))) == 1
+    replay = CutOff(tmp_path)
+    replay.cache_only = True
+    with pytest.raises(CacheMiss):
+        replay.complete("system", "user", {})
+    assert replay.stats.cache_hits == 1 and replay.stats.asked_again == 0 and replay.stats.live_calls == 0
 
 
 def test_a_usable_second_answer_carries_both_requests_and_replays(tmp_path):
@@ -295,11 +388,14 @@ def test_a_usable_second_answer_carries_both_requests_and_replays(tmp_path):
     first = llm.complete("system", "user", {})
     assert first.data == {"ok": True} and llm.calls == 2
     assert llm.stats.asked_again == 1 and llm.stats.unusable == 1 and llm.stats.live_calls == 2
+    assert llm.stats.unusable_again == 0
     assert (first.input_tokens, first.output_tokens) == (2200, 8300)  # what the caller paid for
     assert first.model_s == pytest.approx(3.5)  # both requests' own durations
+    # and the first request alone, which a clean run's cost baseline leaves out
+    assert first.unusable == {"input_tokens": 1000, "output_tokens": 8000, "model_s": 2.0}
     replay = OnceCutOff(tmp_path)
     replay.cache_only = True
     again = replay.complete("system", "user", {})
     assert replay.calls == 0 and replay.stats.live_calls == 0 and replay.stats.untimed_hits == 0
     assert (again.data, again.input_tokens, again.output_tokens) == ({"ok": True}, 2200, 8300)
-    assert again.model_s == pytest.approx(3.5)
+    assert again.model_s == pytest.approx(3.5) and again.unusable == first.unusable

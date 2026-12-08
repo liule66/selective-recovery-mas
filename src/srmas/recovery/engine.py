@@ -249,7 +249,7 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
     def spent(node: Node, res: LLMResult) -> dict[str, Any]:
         node.tokens_in, node.tokens_out = res.input_tokens, res.output_tokens
         node.cached, node.refused = res.cached, res.refused
-        node.elapsed_s, node.model_s = res.elapsed_s, res.model_s
+        node.elapsed_s, node.model_s, node.unusable = res.elapsed_s, res.model_s, res.unusable
         return {"tokens": node.tokens, "tokens_out": res.output_tokens, "model_s": res.model_s}
 
     fix = fix if fix is not None else old.origin.get("fix")
