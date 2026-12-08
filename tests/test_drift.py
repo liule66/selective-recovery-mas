@@ -4,7 +4,7 @@ cannot settle is reported."""
 import pytest
 
 from srmas.env.journal import JournaledEnvironment
-from srmas.faults.injector import FaultSpec, fault_matrix, state_matrix
+from srmas.faults.injector import FaultSpec, fault_matrix, state_matrix, timeout_matrix
 from srmas.llm.mock import MockLLM
 from srmas.recovery.drift import Drift, apply_drift, drift_outcome, snapshot_restart
 from srmas.recovery.engine import recover
@@ -29,7 +29,7 @@ def drifted(task, faulty, drift=Drift(overlap=1.0)):
 def test_journal_recovery_keeps_outside_work_and_reports_what_it_cannot_settle(task):
     llm = MockLLM(jitter=True)
     snap = JournaledEnvironment(workspace=task.files()).snapshot()
-    for spec in fault_matrix((0,)) + state_matrix((0,)):
+    for spec in fault_matrix((0,)) + state_matrix((0,)) + timeout_matrix((0,)):
         faulty = faulty_run(task, llm, spec)
         run, truth = drifted(task, faulty)
         for method in ("memo", "delta", "restart"):
@@ -40,6 +40,10 @@ def test_journal_recovery_keeps_outside_work_and_reports_what_it_cannot_settle(t
             assert out["overlap_overwritten"] == 0 and not out["outside_payment_refunded"], where
             assert out["conflicts_missed"] == out["conflicts_spurious"] == 0, where
             assert out["taint_missed"] == out["taint_spurious"] == 0, where
+            assert out["ledger_taint_missed"] == 0, where
+            if method != "restart":  # a restart refunds every payment and makes it again: every reader saw one that is gone
+                assert out["ledger_taint_spurious"] == 0, where
+            assert out["source_edit_listed"], where  # the document an outside actor edited is an input that moved on
             assert out["payments_ok"] and out["files_ok"] and out["emails_missing"] == 0, where
             assert out["kv_wrong_own"] == 0, where
         rerun, lost = snapshot_restart(task, llm, run.env, snap)

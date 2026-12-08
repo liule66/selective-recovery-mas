@@ -37,13 +37,32 @@ def format_report(task: Task, rec: Recovery, faulty: RunResult) -> str:
                  + (", ".join(f"{r['msg_id']} to {r['to']} ({r['kind']})" for r in left) or "none"))
     conflicts = [c for c in rec.env.conflicts if c.outcome == "conflict"]
     for c in conflicts:
+        if c.resource.startswith("ledger:"):
+            lines.append(f"Conflict on a payment: {c.their_writer} made a {c.theirs} (the run had paid {c.base}); "
+                         f"recovery would pay {c.ours}. Not paid: whether it is owed is theirs to say.")
+            continue
         lines.append(f"Conflict on {c.resource}: {c.their_writer} wrote {c.theirs!r} after the run; recovery "
                      f"computed {c.ours!r} (the run had {c.base!r}). Left as {c.their_writer} wrote it.")
+    for c in rec.env.conflicts:  # payments left to an outside actor without a disagreement
+        if c.resource.startswith("ledger:") and c.outcome in ("converged", "superseded"):
+            lines.append(f"Payment {c.ours} not made again: {c.their_writer} "
+                         + (f"has paid it ({c.theirs})." if c.outcome == "converged" else f"took it back ({c.theirs})."))
     for t in rec.taint:
+        if t["resource"] == "ledger":
+            saw = f"saw {', '.join(t['read'])}, which the recovered run does not keep" if t["read"] else ""
+            missed = f"did not see {', '.join(t['unseen'])}" if t.get("unseen") else ""
+            lines.append(f"{t['reader']} read the ledger and {' and '.join(x for x in (saw, missed) if x)}"
+                         + (f"; it then wrote {', '.join(t['wrote_after'])}" if t["wrote_after"] else ""))
+            continue
         lines.append(f"{t['reader']} read {t['resource']} = {t['read']!r}, which is now {t['now']!r}"
                      + (f"; it then wrote {', '.join(t['wrote_after'])}" if t["wrote_after"] else ""))
     if not conflicts and not rec.taint:
         lines.append("No conflict with outside writers, and no outside reader of a withdrawn value.")
+    for res in sorted({x["resource"] for x in rec.stale}):
+        who = sorted({x["by"] for x in rec.stale if x["resource"] == res})
+        units = sorted({x["unit"] for x in rec.stale if x["resource"] == res})
+        lines.append(f"Input changed since it was read: {res}, by {', '.join(who)} (read by {', '.join(units)}). "
+                     "The result is right for the input as it was.")
     chk = rec.check
     lines += ["", "State " + ("correct" if row["state_ok"] else "NOT correct: " + ", ".join(
         f"{k}={v}" for k, v in chk.items() if v and k in ("missing_payments", "extra_payments", "memo_wrong",

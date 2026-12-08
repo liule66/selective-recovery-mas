@@ -21,7 +21,7 @@ OUT=${1:?usage: run_phase2_live.sh /absolute/output/dir}
 LLM=${LLM:-haiku}
 CAP_USD=${CAP_USD:-4}
 WORKERS=${WORKERS:-8}
-METHODS=${METHODS:-restart,suffix,message,fact,memo,delta,patch,patch-unchecked,delta-naive,restart+reconcile}
+METHODS=${METHODS:-restart,suffix,message,fact,fact-unit,memo,delta,patch,patch-unchecked,delta-naive,restart+reconcile}
 FAULTS="--shared-state --timeouts --source-faults"
 CAP=()
 [ "$LLM" = haiku ] && CAP=(--cap-usd "$CAP_USD")
@@ -47,7 +47,7 @@ step dev_repeats python experiments/run_phase2.py --llm "$LLM" --cache-dir "$OUT
 step heldout python experiments/run_phase2.py --llm "$LLM" --cache-dir "$OUT/heldout_cache" --task-seeds 2,3 \
     $FAULTS --verify --methods "$METHODS" --samples 3 --workers "$WORKERS" ${CAP[@]+"${CAP[@]}"} --out "$OUT/heldout"
 step drift_delta python experiments/run_drift.py --llm "$LLM" --cache-dir "$OUT/dev_cache" --method delta \
-    --out "$OUT/drift_delta"
+    --timeouts --out "$OUT/drift_delta"
 for d in dev dev_repeats heldout; do
     step "analysis:$d" python experiments/phase2_analysis.py "$OUT/$d" > /dev/null
 done

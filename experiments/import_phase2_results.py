@@ -6,7 +6,8 @@ Runs are made outside the repository so that each records a clean working tree. 
 changes no measured value. It
 
   - copies `recovery.csv`, `tasks.json`, `analysis.txt`, `method_table.csv`, `drift.csv`,
-    `summary.txt`, `restore_bench.csv`, `bench.json` and `workload/` as they are;
+    `summary.txt`, `restore_bench.csv`, `tracking_bench.csv`, `bench.json`, `summary.json` (the
+    randomized check) and `workload/` as they are;
   - copies `traces/` with each `recoveries.jsonl` gzipped (one line per recovery: the units
     re-executed and why, the plan patch, refunds, emails that cannot be withdrawn, conflicts);
   - with `--cache`, copies the responses the run recorded that the repository does not already
@@ -26,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAIN = ("recovery.csv", "tasks.json", "analysis.txt", "method_table.csv", "drift.csv", "summary.txt",
-         "restore_bench.csv", "bench.json")
+         "restore_bench.csv", "tracking_bench.csv", "bench.json", "summary.json")
 
 
 def main() -> None:

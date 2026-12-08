@@ -253,3 +253,39 @@ def test_the_ledger_a_recovered_step_reads_leaves_out_later_outside_payments():
     assert "ACCT-A-1" in pinned and "ACCT-OLD-1" in pinned and "ACCT-NEW-2" not in pinned
     now = env.recovery_read("rec/exec:s7", "ledger", env.seq)
     assert "ACCT-NEW-2" in now and "ACCT-OLD-1" not in now
+
+
+def test_a_key_the_recovered_run_still_writes_is_judged_on_that_write_and_not_on_a_withdrawal():
+    # The fault added a step that wrote the key before the step that should; an outside actor
+    # then set the value the fault-free run stores. Recovery writes that value once. The first
+    # write is withdrawn later in the recovered order, and compares nothing with their value:
+    # that must not turn an agreement into a conflict.
+    env = env_with(("exec:s1", "k", "qty=15"), ("exec:s2", "k", "vendor"), ("ext:ops", "k", "vendor"))
+    first, last = env.versions["kv:k"][0], env.versions["kv:k"][1]
+    env.suspend(["exec:s1", "exec:s2"])
+    assert env.recovery_write("rec/exec:s1", "kv:k", "vendor", base=last) == "superseded"
+    assert env.recovery_withdraw("rec/exec:s2", "kv:k", first) == "conflict"
+    env.commit()
+    assert [(c.actor, c.outcome) for c in env.conflicts] == [("rec/exec:s1", "superseded")] and env.kv["k"] == "vendor"
+
+    # The other way round: the run's corrected value meets a deletion, and a write the run no
+    # longer makes, withdrawn at the end, agrees with the deletion. The conflict stays.
+    env = env_with(("exec:s6", "k", "count=2"), ("exec:s7", "k", "fee=72.83"), ("ext:ops", "k", None))
+    first, last = env.versions["kv:k"][0], env.versions["kv:k"][1]
+    env.suspend(["exec:s6", "exec:s7"])
+    assert env.recovery_write("rec/exec:s4", "kv:k", "fee=15.33", base=last) == "conflict"
+    assert env.recovery_withdraw("rec/undo", "kv:k", first) == "converged"
+    env.commit()
+    assert [(c.ours, c.theirs, c.outcome) for c in env.conflicts] == [("fee=15.33", None, "conflict")]
+    assert "k" not in env.kv
+
+
+def test_a_key_the_recovered_run_no_longer_writes_is_judged_on_the_last_value_the_faulty_run_left():
+    env = env_with(("exec:s1", "k", "a"), ("exec:s2", "k", "b"), ("ext:ops", "k", "theirs"))
+    first, last = env.versions["kv:k"][0], env.versions["kv:k"][1]
+    env.suspend(["exec:s1", "exec:s2"])
+    for base in (last, first):  # in either order
+        assert env.recovery_withdraw("rec/undo", "kv:k", base) == "conflict"
+    env.commit()
+    assert [(c.base, c.ours, c.theirs, c.outcome) for c in env.conflicts] == [("b", None, "theirs", "conflict")]
+    assert env.kv["k"] == "theirs"

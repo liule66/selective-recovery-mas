@@ -124,7 +124,9 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
     from the right one, and a reader of such a key read a wrong value. The reference says nothing
     about keys the task does not ask for (a model sometimes writes a note of its own), so reports
     on those are counted apart, as neither right nor spurious. The reader of the ledger was misled
-    when the ledger it read held a payment of the workflow that the task does not ask for."""
+    when the ledger it read held a payment of the workflow that the task does not ask for, or
+    lacked one that the task does ask for. A source document edited after the run is an input
+    that has moved on: recovery should list it, and keep the edit."""
     kv = task.expected.kv
     known = {f"kv:{k}" for k in kv}
     wrong = {f"kv:{k}" for k, v in kv.items() if not _kv_match(faulty.env.kv.get(k), v)}
@@ -142,8 +144,10 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
             owed.remove(hit)
         elif not is_external(t.step):
             wrong_paid.add(t.txn_id)
-    ledger_true = bool(wrong_paid & set(truth.get("ledger_read") or []))
+    read_ledger = truth.get("ledger_read") is not None
+    ledger_true = bool(wrong_paid & set(truth.get("ledger_read") or [])) or (read_ledger and bool(owed))
     ledger_reported = bool(rec) and any(t["resource"] == "ledger" for t in rec.taint)
+    edited = truth["source"][0] if truth["source"] else None
     overlap = {o["resource"]: o["value"] for o in truth["overlap"]}
     chk = task_check(task, env)
     kv_wrong = {f"kv:{k}" for k, v in kv.items() if not _kv_match(env.kv.get(k), v)}
@@ -152,6 +156,7 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
         "outside_writes": len(truth["independent"]) + len(truth["derived"]) + len(overlap) + bool(truth["source"]),
         "independent_lost": sum(_value(env, res) != v for res, v in truth["independent"] + truth["derived"]),
         "source_edit_lost": bool(truth["source"]) and _value(env, truth["source"][0]) != truth["source"][1],
+        "source_edit_listed": bool(rec) and edited is not None and any(x["resource"] == edited for x in rec.stale),
         "overlap_writes": len(overlap),
         "overlap_overwritten": sum(_value(env, res) != v for res, v in overlap.items()),
         "outside_payment_refunded": bool(truth["payment"]) and truth["payment"] not in {t.txn_id for t in env.net_payments()},

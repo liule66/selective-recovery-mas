@@ -121,3 +121,63 @@ def test_invalid_prices_cannot_disable_budget(monkeypatch, tmp_path, bad_rate):
     monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.example/v1")
     with pytest.raises(ValueError):
         TritonLLM(model="fake-model", input_rate=bad_rate, output_rate=1, ledger=tmp_path / "budget.json")
+
+
+def test_a_verifier_flag_is_classed_by_what_the_flagged_unit_had_to_do_with_the_fault(monkeypatch):
+    """A flag on the unit where the fault entered, on a later unit the fault changed, or on
+    anything else: only the last is a false positive (second blind review)."""
+    import importlib.util
+    from pathlib import Path
+
+    from srmas.agents import agents
+    from srmas.env.journal import JournaledEnvironment
+    from srmas.faults.injector import FaultSpec, source_matrix
+    from srmas.llm.base import LLMResult
+    from srmas.tasks.templates import make_suite
+
+    spec = importlib.util.spec_from_file_location(
+        "run_phase2_for_test", Path(__file__).resolve().parents[1] / "experiments" / "run_phase2.py")
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    task = next(t for t in make_suite((0,)) if t.task_id == "procurement-0")
+    llm = MockLLM()
+    clean = driver.journaled(task, llm)
+
+    def flagging(which):
+        def verify(llm, role, inputs, output, truly_ok=True, use_cache=True):
+            verify.seen += 1
+            return LLMResult({"ok": not which(role, verify.seen), "issue": ""}, 10, 2)
+        verify.seen = 0
+        return verify
+
+    # A fault in a researcher's output: a flag there removes it, and a later flag is a false positive.
+    fault = FaultSpec("research", "wrong_value", 0)
+    faulty = driver.journaled(task, llm, fault)
+    origin = list(faulty.trace.nodes).index(faulty.trace.origin["unit"]) + 1
+    monkeypatch.setattr(agents, "verify", flagging(lambda role, k: k == origin or role == "planner"))
+    row = driver.verified(task, llm, fault, None, clean, faulty)
+    assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (1, 0, 1)
+    assert row["verify_noticed"] and row["cost_price"] > 0
+
+    # Missed at the origin and flagged at the planner, whose output the fault changed.
+    monkeypatch.setattr(agents, "verify", flagging(lambda role, k: role == "planner"))
+    row = driver.verified(task, llm, fault, None, clean, faulty)
+    assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (0, 1, 0)
+    assert row["verify_noticed"] and not row["verify_detected"]
+
+    # A corrupted document: the researcher that read it is the origin, and a retry reads it again,
+    # so the planner's output is still changed by the fault and a flag there is not a false positive.
+    fault = next(s for s in source_matrix((0, 1)) if driver.journaled(task, llm, s).check["success"] is False)
+    faulty = driver.journaled(task, llm, fault)
+    origin = list(faulty.trace.nodes).index(faulty.trace.origin["unit"]) + 1
+    monkeypatch.setattr(agents, "verify", flagging(lambda role, k: k == origin or role == "planner"))
+    row = driver.verified(task, llm, fault, None, clean, faulty)
+    assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (1, 1, 0)
+    assert not row["recovered"]  # flagged twice, and not repaired: verification has no corrected document
+
+    # Nothing flagged: the fault was missed. And on a clean run every flag is a false positive.
+    monkeypatch.setattr(agents, "verify", flagging(lambda role, k: False))
+    assert not driver.verified(task, llm, fault, None, clean, faulty)["verify_noticed"]
+    monkeypatch.setattr(agents, "verify", flagging(lambda role, k: role == "planner"))
+    row = driver.verified(task, llm, None, None, clean)
+    assert (row["verify_flagged_origin"], row["verify_flagged_affected"], row["verify_flagged_other"]) == (0, 0, 1)

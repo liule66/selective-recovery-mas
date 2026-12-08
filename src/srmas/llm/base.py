@@ -44,6 +44,7 @@ class LLMResult:
     # Latency of the model call that produced this response. For a live call it equals
     # elapsed_s; for a cache hit it is what was recorded then (0 if the record predates it).
     model_s: float = 0.0
+    served_by: str = ""  # the model the endpoint says answered a live call (a name may be an alias)
 
 
 @dataclass
@@ -53,9 +54,10 @@ class LLMStats:
     live_input_tokens: int = 0
     live_output_tokens: int = 0
     refusals: int = 0
+    served_by: dict[str, int] = field(default_factory=dict)  # model reported by the endpoint -> live calls
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def as_dict(self) -> dict[str, int]:
+    def as_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items() if k != "lock"}
 
 
@@ -135,13 +137,15 @@ class LLM:
             self.stats.live_input_tokens += result.input_tokens
             self.stats.live_output_tokens += result.output_tokens
             self.stats.refusals += int(result.refused)
+            if result.served_by:
+                self.stats.served_by[result.served_by] = self.stats.served_by.get(result.served_by, 0) + 1
         if path is not None:
             tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps({
                 "data": result.data, "input_tokens": result.input_tokens,
                 "output_tokens": result.output_tokens, "refused": result.refused,
                 "elapsed_s": round(result.model_s, 4),
-            }), encoding="utf-8")
+            } | ({"served_by": result.served_by} if result.served_by else {})), encoding="utf-8")
             tmp.replace(path)
         return result
 

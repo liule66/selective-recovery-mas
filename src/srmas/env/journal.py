@@ -17,9 +17,9 @@ Recovery never deletes history. It works in three moves:
 
 Recovery re-executes a step in the past of a world that has moved on, so its reads go through a
 view (`recovery_read`) rather than the current state. Every read carries a time: the sequence
-number at which the step made that read in the faulty run, or, for a step or a read the faulty
-run did not have, the time of the step before it. The read returns what was there at that time
-with the faulty run's writes replaced by the recovered run's: the later of
+number at which the step made that read in the faulty run, or, for a read the faulty run did
+not have, the time its step ran. The read returns what was there at that time with the faulty
+run's writes replaced by the recovered run's: the later of
 
   - the last value an outside writer had put there by then, and
   - the recovered run's own last write, which stands at the time of the write it replaces. It
@@ -29,7 +29,16 @@ with the faulty run's writes replaced by the recovered run's: the later of
 So an outside write made during the run is seen by the steps that saw it the first time and by
 no others, and one made after the run is seen by none.
 
-Payments stay compensable (refund) and email stays append-only, as in the base class.
+A step keeps the time of the faulty run's step it takes over from, wherever the recovered plan
+puts it. The recovered run reads its own writes in its own order: a step that the new plan moves
+after another reads what that one wrote, although its time is the earlier one. Against outside
+actors only the times count, so moving a step does not move its write past a value that an
+outside actor set after the write it replaces.
+
+Payments stay compensable (refund) and email stays append-only, as in the base class. A payment
+has no versions, but the same rule holds for it (`recovery_pay`): what an outside actor did to
+the faulty run's payment afterwards, by refunding it or by paying the amount themselves, stands
+and is reported.
 """
 
 from __future__ import annotations
@@ -105,6 +114,13 @@ class JournaledEnvironment(Environment):
     overlay: dict[str, list] = field(default_factory=dict)  # resource -> [[writer, value, time], ...] during recovery
     seq: int = 0
     floor: int = 0  # sequence number at which the run under recovery began (set by the engine)
+    paid_at: dict[str, int] = field(default_factory=dict)  # payment made in recovery -> the time it stands at
+    claimed: list[str] = field(default_factory=list)  # outside payments taken as the recovered run's
+    # Payments the recovered run stands for and did not make, because of what an outside actor did
+    # at time `since`: [shown id, account, amount, memo, time it stands at, since].
+    unpaid: list[list] = field(default_factory=list)
+    # resource -> how the recovered run's last write of it met an outside value (None: it went in)
+    wrote: dict[str, Conflict | None] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # State present before the run (the task's source documents) is the base version.
@@ -171,7 +187,9 @@ class JournaledEnvironment(Environment):
     def _read_ledger(self, step: str, resource: str, at: int | None) -> str:
         """The payments a reader sees. `at` (recovery only) is the time of the read in the faulty
         run: an outside payment counts as the ledger showed it then, so one made later is left
-        out and one refunded later is still there, as with a later version of a key."""
+        out and one refunded later is still there, as with a later version of a key. The
+        recovered run also sees the payments it stands for and left to an outside actor who
+        acted after `at` (`recovery_pay`): it stays consistent with itself, as with a key."""
         seen = self.net_payments(visible_only=True)
         if at is not None:
             when: dict[str, list] = {}  # payment -> [paid at, refunded at]
@@ -189,6 +207,8 @@ class JournaledEnvironment(Environment):
 
             seen = [t for t in self.ledger if t.refund_of is None
                     and (there(t) if is_external(t.step) else t.txn_id in own)]
+            seen += [Transaction(i, "", account, amount, memo) for i, account, amount, memo, _, since in self.unpaid
+                     if since > at]
         self._log(step, "read", resource, note=",".join(t.txn_id for t in seen))
         self.accesses.append(Access(step, "read", resource, seen[-1].step if seen else None))
         return "\n".join(f"{t.txn_id}: {t.amount:.2f} -> {t.account} ({t.memo})" for t in seen)
@@ -246,6 +266,15 @@ class JournaledEnvironment(Environment):
         outcomes = {}
         for res, v in self.written_by(old_actor):
             outcomes[res] = self.recovery_write(new_actor, res, v.value, base=v, at=at, redo=True)
+        refunds = self.refunded_by()
+        for t in self.ledger:  # a payment that is kept, and that an outside actor has taken back
+            if t.step == old_actor and t.refund_of is None and is_external(refunds.get(t.txn_id, "")):
+                line = f"{t.amount:.2f} -> {t.account} ({t.memo})"
+                self.conflicts.append(Conflict(f"ledger:{t.txn_id}", new_actor, line, line, f"refund of {t.txn_id}",
+                                               refunds[t.txn_id], "superseded", at))
+                self.unpaid.append([t.txn_id, t.account, t.amount, t.memo, self.paid_when().get(t.txn_id, at),
+                                    self._refunded_at(t.txn_id)])
+                outcomes[f"ledger:{t.txn_id}"] = "superseded"
         self.retire(old_actor)
         return outcomes
 
@@ -309,13 +338,18 @@ class JournaledEnvironment(Environment):
                 out[e.actor] = (out[e.actor][0] if e.actor in out else e.seq, e.seq)
         return out
 
-    def view(self, resource: str, at: int) -> tuple[str | None, str | None, Version | None]:
-        """What the recovered run finds in a key or file at time `at` of the faulty run, as
-        (writer, value, version): the later of the recovered run's own last write up to then and
-        the last version an outside writer had put there by then (see the module docstring).
-        `version` is None for the run's own value, which need not be the one in the state."""
-        mine = [(w[2], i) for i, w in enumerate(self.overlay.get(resource, ())) if w[2] <= at]
-        ours = self.overlay[resource][max(mine)[1]] if mine else None
+    def view(self, resource: str, at: int, own: bool = False) -> tuple[str | None, str | None, Version | None]:
+        """What the recovered run has in a key or file at time `at` of the faulty run, as
+        (writer, value, version): the later of the recovered run's own last write and the last
+        version an outside writer had put there by then (see the module docstring). `version` is
+        None for the run's own value, which need not be the one in the state.
+
+        own: the recovered run itself is reading. Its last write so far counts whatever time it
+        stands at; otherwise only its writes that stand by `at` do."""
+        mine = self.overlay.get(resource, ())
+        if not own:
+            mine = [w for w in mine if w[2] <= at]
+        ours = mine[-1] if mine else None  # the times of one resource's writes never go back
         theirs = next((v for v in reversed(self.versions.get(resource, ()))
                        if v.seq <= at and v.live and (v.writer == INIT or is_external(v.writer))), None)
         if ours is not None and (theirs is None or ours[2] >= theirs.seq):
@@ -332,7 +366,7 @@ class JournaledEnvironment(Environment):
             return self._read_ledger(actor, resource, at)
         if kind not in ("kv", "file"):
             return self.read(actor, resource)
-        writer, value, seen = self.view(resource, at)
+        writer, value, seen = self.view(resource, at, own=True)
         if seen is not None:
             seen.readers.append(actor)
         self._log(actor, "read", resource, seen.seq if seen else None,
@@ -346,24 +380,31 @@ class JournaledEnvironment(Environment):
 
         `base` is the version of this resource that the faulty run wrote and this write replaces
         (None if the run did not write it); the write stands at that version's time, or, without
-        one, at `at` (not before the run began). Returns applied | superseded | converged |
+        one, at `at` (not before the run began), and in either case not before an earlier write
+        of the recovered run to the same resource. Returns applied | superseded | converged |
         conflict | overwritten. Only `applied` and `overwritten` change the state.
         """
-        when = max(at, base.seq if base is not None else self.floor)
-        self.overlay.setdefault(resource, []).append([actor, value, when])
+        when = base.seq if base is not None else max(at, self.floor)
+        mine = self.overlay.setdefault(resource, [])
+        if mine:  # the recovered run wrote this before: in its own order this write is the later one
+            when = max(when, mine[-1][2])
+        mine.append([actor, value, when])
         theirs = self.current(resource)
         # An outside value from before this write was there for the run to overwrite; one from
         # after it was set by someone who could see what the faulty run had left.
         later = theirs is not None and is_external(theirs.writer) and theirs.seq > when
         if later:
             outcome = self._meeting(resource, when, value, theirs, on_conflict)
-            self.conflicts.append(Conflict(resource, actor, base.value if base else None, value,
-                                           theirs.value, theirs.writer, outcome, when))
+            self.wrote[resource] = Conflict(resource, actor, base.value if base else None, value,
+                                            theirs.value, theirs.writer, outcome, when)
+            self.conflicts.append(self.wrote[resource])
             if outcome != "overwritten":
                 self._log(actor, "skip", resource, theirs.seq, note=outcome)
                 return outcome
         else:  # the run's value is in place: what an earlier write of it met no longer matters
-            self.conflicts = [c for c in self.conflicts if c.resource != resource or c.at > when]
+            self.wrote[resource] = None
+            self.conflicts = [c for c in self.conflicts
+                              if c.resource != resource or c.at > when or c.outcome == "overwritten"]
         v = self._append(actor, resource, value, redo_of=base.seq if (redo and base) else None)
         self._log(actor, "write" if value is not None else "delete", resource, v.seq,
                   note="redo" if redo else "")
@@ -383,6 +424,73 @@ class JournaledEnvironment(Environment):
         if same_stored(theirs.value, ours):
             return "converged"
         return "overwritten" if on_conflict == "overwrite" else "conflict"
+
+    def paid_when(self) -> dict[str, int]:
+        """When each payment was made: the time a payment of the recovered run stands at, the
+        journal's sequence number for every other."""
+        when = {e.resource.partition(":")[2]: e.seq for e in self.journal if e.op == "pay"}
+        return when | self.paid_at
+
+    def refunded_by(self) -> dict[str, str]:
+        """Payment -> the actor that refunded it."""
+        return {t.refund_of: t.step for t in self.ledger if t.refund_of}
+
+    def _refunded_at(self, txn_id: str) -> int:
+        return next((e.seq for e in self.journal if e.op == "refund" and e.resource == f"ledger:{txn_id}"), 0)
+
+    def recovery_pay(self, actor: str, account: str, amount: float, memo: str, old_actor: str | None = None,
+                     at: int = 0, on_conflict: str = "keep") -> str:
+        """Make a payment during recovery, unless an outside actor has settled the matter since.
+
+        The payment takes the place of what `old_actor` paid in the faulty run, which the caller
+        has refunded if it still could, and stands at time `at`. As with a key, what an outside
+        actor did afterwards stands:
+
+          converged   they paid the same amount to the same account after `at`, when the faulty
+                      run did not have that payment in place. Theirs is the payment; it is not
+                      made again.
+          superseded  they refunded the faulty run's payment, and it was this one: they took
+                      back a payment that was right, so it is not made again.
+          conflict    they refunded the faulty run's payment, which was a different one. Whether
+                      the right one is now owed is theirs to say; it is made only if
+                      `on_conflict` is "overwrite" (*overwritten*).
+
+        Returns applied | converged | superseded | conflict | overwritten. Only `applied` and
+        `overwritten` pay."""
+        amount = round(float(amount), 2)
+        same = lambda t: t.account.strip() == account.strip() and abs(t.amount - amount) < 0.005  # noqa: E731
+        refunds = self.refunded_by()
+        olds = [t for t in self.ledger if old_actor and t.step == old_actor and t.refund_of is None]
+        taken = [t for t in olds if is_external(refunds.get(t.txn_id, ""))]
+        had = any(same(t) for t in olds if t not in taken)
+        when = self.paid_when()
+        twin = None if had else next(
+            (t for t in self.ledger if is_external(t.step) and t.refund_of is None and same(t)
+             and t.txn_id not in refunds and t.txn_id not in self.claimed and when.get(t.txn_id, 0) > at), None)
+        if twin is not None:
+            outcome = "converged"
+            self.claimed.append(twin.txn_id)
+        elif taken:
+            outcome = ("superseded" if any(same(t) for t in taken)
+                       else "overwritten" if on_conflict == "overwrite" else "conflict")
+        else:
+            outcome = "applied"
+        if outcome != "applied":
+            was = taken[0] if taken else (olds[0] if olds else None)
+            line = lambda t: f"{t.amount:.2f} -> {t.account} ({t.memo})"  # noqa: E731
+            theirs = line(twin) if twin is not None else f"refund of {taken[0].txn_id}"
+            who = twin.step if twin is not None else refunds[taken[0].txn_id]
+            name = f"ledger:{(taken[0] if taken else twin).txn_id}"
+            self.conflicts.append(Conflict(name, actor, line(was) if was else None,
+                                           f"{amount:.2f} -> {account} ({memo})", theirs, who, outcome, at))
+            if outcome != "overwritten":
+                acted = when.get(twin.txn_id, 0) if twin is not None else self._refunded_at(taken[0].txn_id)
+                self.unpaid.append([name.partition(":")[2], account, amount, memo, at, acted])
+                self._log(actor, "skip", name, note=outcome)
+                return outcome
+        self.pay(actor, account, amount, memo)
+        self.paid_at[self.ledger[-1].txn_id] = at
+        return outcome
 
     def recovery_withdraw(self, actor: str, resource: str, base: Version, on_conflict: str = "keep") -> str:
         """The recovered run no longer makes a write the faulty run made. If an outside actor has
@@ -411,15 +519,26 @@ class JournaledEnvironment(Environment):
             undone += self.retire(actor)
         self.suspended.clear()
         self.overlay.clear()
-        # A resource the run wrote more than once is judged on its last write, last in the faulty
-        # run's time and not in the order recovery got to it: an earlier one that met an outside
-        # value was never going to be the run's final value. (A later write that went in has
-        # already cleared the earlier records.)
-        last: dict[str, Conflict] = {}
+        self.paid_at.clear()
+        self.claimed.clear()
+        self.unpaid.clear()
+        # One verdict for a resource. If the recovered run writes it, the verdict is how its last
+        # write of it, in its own order, stands against the outside value: an earlier write was
+        # never going to be the run's final value, and a write the run no longer makes was
+        # compared with what stood at that write's own time, whichever step wrote the value that
+        # takes its place. If the run no longer writes the resource at all, it is the withdrawal
+        # of the last value the faulty run had put there. A payment has one record, its last.
+        # What recovery overwrote is reported whatever came after.
+        final: dict[str, Conflict] = {}
         for c in self.conflicts:
-            if c.resource not in last or c.at >= last[c.resource].at:
-                last[c.resource] = c
-        self.conflicts = [c for c in self.conflicts if last[c.resource] is c]
+            if c.outcome == "overwritten" or c.resource in self.wrote:
+                continue
+            held = final.get(c.resource)
+            if held is None or c.resource.startswith("ledger:") or c.at >= held.at:
+                final[c.resource] = c
+        final |= {r: c for r, c in self.wrote.items() if c is not None}
+        self.conflicts = [c for c in self.conflicts if c.outcome == "overwritten" or final.get(c.resource) is c]
+        self.wrote.clear()
         return undone
 
     def undo_writes(self, actors: Iterable[str]) -> list[tuple[str, Version]]:

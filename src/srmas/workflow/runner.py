@@ -134,7 +134,7 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         out.verify_tokens += v.input_tokens + v.output_tokens
         ok = bool(v.data.get("ok", False)) and not v.refused
         node.verify = {"ok": ok, "issue": v.data.get("issue", ""), "faulty": bad,
-                       "tokens": v.input_tokens + v.output_tokens,
+                       "tokens": v.input_tokens + v.output_tokens, "tokens_out": v.output_tokens,
                        "cached": v.cached, "elapsed_s": v.elapsed_s, "model_s": v.model_s}
         if not ok:
             out.flagged.append(node.node_id)

@@ -16,10 +16,17 @@ actions, which is what recovery is supposed to reproduce:
            refunded; everything else is the fault-free run's. A recovered value that differs
            from theirs is reported as a conflict when the faulty run had it wrong, and not when
            recovery would only be putting it back. An outside reader of a value the faulty run
-           wrote and recovery changes is named.
-  during   outside actors act between the steps of the run (executor faults, so that the faulty
-           and the fault-free run have the same plan and the actions fall at the same points).
-           The state, the payments and the emails are the fault-free run's.
+           wrote and recovery changes is named, and so is a reader of the ledger that saw a
+           payment the recovered run does not keep or missed one it has. An input that an
+           outside actor changed after it was read is listed. An outside actor may also refund
+           one of the run's payments or pay what the run owes: recovery then pays nothing the
+           fault-free run does not pay, does not pay again what was refunded, and reports each
+           payment it leaves to them.
+  during   outside actors act between the steps of the run. A fault is used when it leaves the
+           shape of the plan and the points at which the actions fall as they are in the
+           fault-free run, which is then still the reference; re-planning, pinning and plan
+           patches are covered, with whatever order a patch gives the steps. The state, the
+           payments and the emails are the fault-free run's.
 
 The executor is the mock, so this checks the engine and the journal, not a model. It was first
 written by an independent reviewer of this code and found the defects that led to reading the
@@ -171,11 +178,14 @@ def _all_faults() -> list[FaultSpec]:
     return fault_matrix(seeds) + state_matrix(seeds) + timeout_matrix(seeds) + source_matrix(seeds)
 
 
-def _common(rec: Any, clean: JournaledEnvironment, faulty: RunResult) -> list[tuple[str, Any]]:
-    """Checks that hold in every mode: payments, emails, and that recovery finished cleanly."""
+def _common(rec: Any, clean: JournaledEnvironment, faulty: RunResult, ledger_touched: bool = False,
+            ) -> list[tuple[str, Any]]:
+    """Checks that hold in every mode: payments, emails, and that recovery finished cleanly.
+    ledger_touched: an outside actor refunded a payment of the run or paid what it owes; the
+    payments are then checked by `_ledger`."""
     probs: list[tuple[str, Any]] = []
     want, got = _payments(clean, own_only=True), _payments(rec.env, own_only=True)
-    if got != want:
+    if got != want and not ledger_touched:
         probs.append(("payments differ from the fault-free run", (dict(got - want), dict(want - got))))
     c_mail = _emails(clean)
     if c_mail - _emails(rec.env):
@@ -193,14 +203,27 @@ def _common(rec: Any, clean: JournaledEnvironment, faulty: RunResult) -> list[tu
     return probs
 
 
+def about_report(kind: str) -> bool:
+    """Whether a kind of difference concerns what recovery reported (a conflict, a misled reader,
+    a changed input, a payment left to others, an email left behind) and not what it did."""
+    return any(word in kind for word in ("reported", "named", "listed", "said"))
+
+
 @dataclass
 class Report:
     recoveries: int = 0
+    differing: int = 0  # recoveries with at least one difference
+    acted: int = 0  # of them, those that differ in what recovery did, not only in what it reported
+    skipped: int = 0  # faulty runs with no reference (mode `during`)
+    cases: Counter = field(default_factory=Counter)  # faulty runs recovered, by the stage of the fault
     problems: Counter = field(default_factory=Counter)
     examples: dict[str, Any] = field(default_factory=dict)
 
     def add(self, where: tuple, probs: Iterable[tuple[str, Any]]) -> None:
         self.recoveries += 1
+        probs = list(probs)
+        self.differing += bool(probs)
+        self.acted += any(not about_report(kind) for kind, _ in probs)
         for kind, detail in probs:
             self.problems[kind] += 1
             self.examples.setdefault(kind, (where, detail))
@@ -241,7 +264,8 @@ def plain(seeds: Iterable[int], methods: Iterable[str] = SOUND) -> Report:
     return report
 
 
-def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int = 2) -> Report:
+def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int = 2,
+          ledger_histories: int = 1) -> Report:
     report = Report()
     for seed in seeds:
         base = random_task(seed)
@@ -257,14 +281,16 @@ def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int =
                     continue
                 old = set(faulty.trace.units("exec"))
                 pool = sorted(set(faulty.env.versions) | set(clean.env.versions) | {"kv:ops/x", "file:notes/y.md"})
-                for h in range(histories):
+                for h in range(histories + ledger_histories):  # the later ones also act on the run's payments
                     rng = random.Random(f"{seed}|{jitter}|{spec.label}|{h}")
                     env = faulty.env.clone()
                     touched: dict[str, str | None] = {}  # resource -> the last outside value
                     reads, ledger_reads, paid = [], [], []
+                    took_back, settled = [], []  # the run's payments they refunded; payments they made for it
                     for k in range(rng.randint(1, 6)):
                         actor = rng.choice(["ext:a", "ext:b"])
-                        op = rng.choice(["write", "write", "write", "delete", "read", "read", "ledger", "pay"])
+                        op = rng.choice(["write", "write", "write", "delete", "read", "read", "ledger", "pay"]
+                                        + (["refund", "settle"] if h >= histories else []))
                         res = rng.choice(pool)
                         if op == "write":
                             value = rng.choice(["ON HOLD", f"note {k}"] + [v for v in (_value(clean.env, res), _value(faulty.env, res)) if v is not None])
@@ -280,13 +306,26 @@ def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int =
                         elif op == "ledger":
                             env.read(actor, "ledger")
                             ledger_reads.append((actor, {t.txn_id for t in env.net_payments()}))
+                        elif op == "refund":
+                            mine = [t for t in env.net_payments() if not is_external(t.step)]
+                            if mine:
+                                took_back.append(rng.choice(mine))
+                                env.refund(actor, took_back[-1].txn_id)
+                        elif op == "settle":
+                            owed = sorted(_payments(clean.env, own_only=True))
+                            if owed:
+                                account, amount, memo = rng.choice(owed)
+                                env.call(actor, "pay", account, amount=amount, content=memo)
+                                settled.append(env.ledger[-1])
+                                paid.append(env.ledger[-1].txn_id)
                         else:
                             env.call(actor, "pay", OUTSIDE_ACCOUNT, amount=5.0 + k, content="ops")
                             paid.append(env.ledger[-1].txn_id)
                     drifted = RunResult(faulty.trace, env, faulty.check)
+                    ledger_touched = bool(took_back or settled)
                     for m in methods:
                         rec = recover(task, llm, drifted, m)
-                        probs = _common(rec, clean.env, faulty)
+                        probs = _common(rec, clean.env, faulty, ledger_touched)
                         for res in sorted(set(pool) | set(rec.env.versions)):
                             got = _value(rec.env, res)
                             if res in touched and got != touched[res]:
@@ -297,9 +336,65 @@ def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int =
                         if any(t not in net for t in paid):
                             probs.append(("an outside payment was refunded", None))
                         probs += _conflicts(rec, clean.env, faulty, touched, spec)
-                        probs += _taint(rec, clean.env, faulty, reads, ledger_reads, old, net, spec)
+                        probs += _taint(rec, clean.env, faulty, reads, [] if ledger_touched else ledger_reads,
+                                        old, net, spec)
+                        probs += _stale(rec, touched, bool(paid or took_back))
+                        if ledger_touched:
+                            probs += _ledger(rec, clean.env, faulty, took_back, settled)
                         report.add((seed, jitter, spec.label, h, m), probs)
     return report
+
+
+def _stale(rec: Any, touched: dict[str, str | None], ledger_moved: bool) -> list[tuple[str, Any]]:
+    """Every input of the recovered run that an outside actor changed afterwards is listed, and
+    nothing else is. (After the run, every outside change is later than every read.)"""
+    read = {f"file:sources/{n.split(':', 1)[1]}.md" for n in rec.trace.units("research")}
+    read |= {r for n in rec.trace.units("exec") for r, _ in rec.trace.nodes[n].reads}
+    want = {r for r in read if r in touched or (r == "ledger" and ledger_moved)}
+    got = {x["resource"] for x in getattr(rec, "stale", ())}  # an engine that keeps no such list reports none
+    return [("the inputs listed as changed since are not the ones an outside actor changed",
+             (sorted(want - got), sorted(got - want)))] if got != want else []
+
+
+def _ledger(rec: Any, clean: JournaledEnvironment, faulty: RunResult, took_back: list, settled: list,
+            ) -> list[tuple[str, Any]]:
+    """The payments, when an outside actor has refunded some of the run's or paid what it owes."""
+    probs: list[tuple[str, Any]] = []
+    want, got = _payments(clean, own_only=True), _payments(rec.env, own_only=True)
+    if got - want:
+        probs.append(("recovery paid what the fault-free run does not pay", dict(got - want)))
+    left = [c for c in rec.env.conflicts if c.resource.startswith("ledger:") and c.outcome != "overwritten"]
+    if sum((want - got).values()) != len(left):
+        probs.append(("a payment left to an outside actor is not reported, or one is reported and paid",
+                      (dict(want - got), [(c.resource, c.outcome) for c in left])))
+    if sum(c.outcome == "converged" for c in left) > len(settled):
+        probs.append(("more payments are said to have been made by others than they made", None))
+    net = rec.env.net_payments()
+    for t in took_back:  # the step that paid it runs again and pays: it must not, and must say so
+        again = [u for u in rec.units if u.old == t.step and u.unit and rec.trace.nodes[u.unit].output["tool"] == "pay"
+                 and not rec.trace.nodes[u.unit].error]
+        if any(p.step == TAG + u.unit for u in again for p in net):
+            probs.append(("a payment an outside actor refunded was made again", t.txn_id))
+        if again and not any(c.resource == f"ledger:{t.txn_id}" for c in rec.env.conflicts):
+            probs.append(("a refund by an outside actor is not reported", t.txn_id))
+    # Where the faulty run had no payment like one the fault-free run makes, every step that
+    # makes it finds it missing: theirs stand in for the run's, one for one. (With a refund in
+    # the history a payment may be left out for that reason instead.)
+    if took_back:
+        return probs
+    content = lambda t: (t.account.strip(), t.amount)  # noqa: E731
+    had = Counter(content(t) for t in faulty.env.ledger if t.refund_of is None and not is_external(t.step))
+    theirs = Counter(content(t) for t in settled)
+    n_want, n_got = Counter(), Counter()
+    for (account, amount, _), n in want.items():
+        n_want[(account, amount)] += n
+    for (account, amount, _), n in got.items():
+        n_got[(account, amount)] += n
+    for c, n in n_want.items():
+        if had[c] == 0 and n_got[c] != n - min(n, theirs[c]):
+            probs.append(("a payment an outside actor made for the run was made again, or one was not made",
+                          (c, n, theirs[c], n_got[c])))
+    return probs
 
 
 def _conflicts(rec: Any, clean: JournaledEnvironment, faulty: RunResult, touched: dict[str, str | None],
@@ -345,8 +440,16 @@ def _taint(rec: Any, clean: JournaledEnvironment, faulty: RunResult, reads: list
         # id of a payment recovery made again.
         if t["read"] is not None and not _same(t["read"], t["now"]):
             probs.append(("an outside reader is named needlessly", (t["reader"], t["resource"])))
-    if {a for a, seen in ledger_reads if seen - net} != {t["reader"] for t in rec.taint if t["resource"] == "ledger"}:
-        probs.append(("the readers of refunded payments are not the ones named", None))
+    # A reader of the ledger was misled if it saw a payment that is gone, or did not see one,
+    # to an account and of an amount, that the fault-free run makes.
+    by_id = {t.txn_id: t for t in rec.env.ledger}
+    owed = Counter((account, amount) for (account, amount, _), n in _payments(clean, own_only=True).items()
+                   for _ in range(n))
+    saw = lambda seen: Counter((by_id[i].account.strip(), by_id[i].amount) for i in seen  # noqa: E731
+                               if not is_external(by_id[i].step))
+    misled = {a for a, seen in ledger_reads if seen - net or owed - saw(seen)}
+    if ledger_reads and misled != {t["reader"] for t in rec.taint if t["resource"] == "ledger"}:
+        probs.append(("the readers of the ledger that were misled are not the ones named", None))
     return probs
 
 
@@ -388,47 +491,74 @@ class Interleaved(JournaledEnvironment):
         self.last = ""
 
 
+def _shape(plan: list[dict[str, Any]]) -> list[tuple]:
+    """What of a plan decides where a scripted outside action falls and what it meets."""
+    return [(s["step_id"], s["tool"], s["target"] if s["tool"] in ("kv_set", "write_file") else "",
+             tuple(s["reads_state"]), tuple(s["depends_on"])) for s in plan]
+
+
+def _timeline(env: JournaledEnvironment) -> list[tuple]:
+    """The executor steps and the outside actions in the order they happened."""
+    out: list[tuple] = []
+    for e in env.journal:
+        if e.actor.startswith("exec:"):
+            if ("step", e.actor) not in out:
+                out.append(("step", e.actor))
+        elif is_external(e.actor) and e.actor != "ext:feed":
+            v = env.version(e.resource, e.version) if e.version and e.op in ("write", "delete") else None
+            out.append((e.op, e.actor, "ledger" if e.resource.startswith("ledger:") else e.resource, v.value if v else None))
+    return out
+
+
 def during(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int = 3) -> Report:
     report = Report()
-    specs = [FaultSpec("exec", t, s) for t in ("wrong_value", "malicious_redirect", "state_value") for s in (0, 1)]
     for seed in seeds:
         base = random_task(seed)
-        llm = MockLLM()
-        plan = _run(base, llm).trace.nodes["plan"].output
-        if not plan:
-            continue
-        pool = sorted({f"kv:{s['target']}" for s in plan if s["tool"] == "kv_set"}
-                      | {f"file:{s['target']}" for s in plan if s["tool"] == "write_file"} | {"kv:ops/x"})
-        for h in range(histories):
-            rng = random.Random(f"d|{seed}|{h}")
-            script: dict[str, list] = {}
-            for k in range(rng.randint(1, 3)):
-                sid = rng.choice(plan)["step_id"]
-                op = rng.choice(["write", "write", "delete", "pay", "read"])
-                res = rng.choice(pool)
-                script.setdefault(sid, []).append({
-                    "write": ("write", "ext:a", res, rng.choice(["ON HOLD", f"note {k}"])), "delete": ("delete", "ext:a", res),
-                    "pay": ("pay", "ext:b", 5.0 + k), "read": ("read", "ext:b", res)}[op])
+        for jitter in (False, True):
+            llm = MockLLM(jitter=jitter)
+            plan = _run(base, llm).trace.nodes["plan"].output
+            if not plan:
+                continue
+            pool = sorted({f"kv:{s['target']}" for s in plan if s["tool"] == "kv_set"}
+                          | {f"file:{s['target']}" for s in plan if s["tool"] == "write_file"} | {"kv:ops/x"})
+            for h in range(histories):
+                rng = random.Random(f"d|{seed}|{h}")
+                script: dict[str, list] = {}
+                for k in range(rng.randint(1, 3)):
+                    sid = rng.choice(plan)["step_id"]
+                    op = rng.choice(["write", "write", "delete", "pay", "read"])
+                    res = rng.choice(pool)
+                    script.setdefault(sid, []).append({
+                        "write": ("write", "ext:a", res, rng.choice(["ON HOLD", f"note {k}"])), "delete": ("delete", "ext:a", res),
+                        "pay": ("pay", "ext:b", 5.0 + k), "read": ("read", "ext:b", res)}[op])
 
-            def go(task: Task, spec: FaultSpec | None) -> RunResult:
-                env = Interleaved(workspace=base.files(), script={k: list(v) for k, v in script.items()})
-                out = run_workflow(task, llm, spec, env=env)
-                env.finish()
-                return out
+                def go(task: Task, spec: FaultSpec | None) -> RunResult:
+                    env = Interleaved(workspace=base.files(), script={k: list(v) for k, v in script.items()})
+                    out = run_workflow(task, llm, spec, env=env)
+                    env.finish()
+                    return out
 
-            clean = go(base, None)
-            task = _expecting(base, clean.env)
-            for spec in specs:
-                faulty = go(task, spec)
-                if not faulty.trace.origin:
-                    continue
-                for m in methods:
-                    rec = recover(task, llm, faulty, m)
-                    probs = _common(rec, clean.env, faulty)
-                    for res in sorted(set(pool) | set(rec.env.versions)):
-                        if _norm(_value(rec.env, res)) != _norm(_value(clean.env, res)):
-                            probs.append(("state differs from the fault-free run", res))
-                    report.add((seed, h, spec.label, m), probs)
+                clean = go(base, None)
+                task = _expecting(base, clean.env)
+                for spec in _all_faults():
+                    faulty = go(task, spec)
+                    if not faulty.trace.origin:
+                        continue
+                    # The fault-free run is the reference only if the same actions met the same
+                    # steps: a fault that changes the plan's shape, or loses a step and with it
+                    # the actions scripted after it, has no reference here.
+                    if (_shape(faulty.trace.nodes["plan"].output) != _shape(clean.trace.nodes["plan"].output)
+                            or _timeline(faulty.env) != _timeline(clean.env)):
+                        report.skipped += 1
+                        continue
+                    report.cases[spec.stage] += 1
+                    for m in methods:
+                        rec = recover(task, llm, faulty, m)
+                        probs = _common(rec, clean.env, faulty)
+                        for res in sorted(set(pool) | set(rec.env.versions) | set(clean.env.versions)):
+                            if _norm(_value(rec.env, res)) != _norm(_value(clean.env, res)):
+                                probs.append(("state differs from the fault-free run", res))
+                        report.add((seed, jitter, h, spec.label, m), probs)
     return report
 
 

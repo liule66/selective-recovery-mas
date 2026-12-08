@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd  # noqa: E402
 
 from srmas.env.journal import JournaledEnvironment  # noqa: E402
-from srmas.faults.injector import ADVERSARIAL, fault_matrix, state_matrix  # noqa: E402
+from srmas.faults.injector import ADVERSARIAL, fault_matrix, state_matrix, timeout_matrix  # noqa: E402
 from srmas.llm.base import make_llm  # noqa: E402
 from srmas.recovery.drift import Drift, apply_drift, drift_outcome, snapshot_restart  # noqa: E402
 from srmas.recovery.engine import recover  # noqa: E402
@@ -49,6 +49,8 @@ def main() -> None:
     ap.add_argument("--fault-seeds", default="0,1")
     ap.add_argument("--overlaps", default="0,0.25,0.5,1")
     ap.add_argument("--method", default="memo", help="unit selection for the journal strategies")
+    ap.add_argument("--timeouts", action="store_true",
+                    help="also lose a unit's result: a lost payment is one the ledger's reader did not see")
     ap.add_argument("--cache-dir", default="")
     ap.add_argument("--cache-only", action="store_true")
     ap.add_argument("--out", required=True)
@@ -61,7 +63,7 @@ def main() -> None:
     llm = make_llm(args.llm, cache_dir=Path(args.cache_dir) if args.cache_dir else out / "response_cache")
     llm.cache_only = args.cache_only
     fault_seeds = tuple(int(s) for s in args.fault_seeds.split(","))
-    specs = fault_matrix(fault_seeds) + state_matrix(fault_seeds)
+    specs = fault_matrix(fault_seeds) + state_matrix(fault_seeds) + (timeout_matrix(fault_seeds) if args.timeouts else [])
     overlaps = [float(x) for x in args.overlaps.split(",")]
 
     t0 = time.time()
@@ -96,7 +98,8 @@ def main() -> None:
     (out / "tasks.json").write_text(json.dumps({
         "llm": llm.name, "config": vars(args), "llm_stats": llm.stats.as_dict(),
         "elapsed_s": round(time.time() - t0, 1), "cases": len(df) // 3}, indent=1), encoding="utf-8")
-    counts = ["outside_writes", "independent_lost", "source_edit_lost", "overlap_writes", "overlap_overwritten",
+    counts = ["outside_writes", "independent_lost", "source_edit_lost", "source_edit_listed", "overlap_writes",
+              "overlap_overwritten",
               "conflicts_true", "conflicts_reported", "conflicts_missed", "conflicts_spurious",
               "taint_true", "taint_reported", "taint_missed", "taint_spurious", "reports_outside_reference",
               "ledger_taint_true", "ledger_taint_reported", "ledger_taint_missed", "ledger_taint_spurious",

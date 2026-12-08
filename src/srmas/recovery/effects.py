@@ -21,13 +21,20 @@ Within the data the comparison errs towards "different". Treating two emails tha
 as different costs a second email, which is reported; treating two that differ as the same
 would leave a wrong email standing unreported. So every number counts, also one written against
 a unit ("7x", "100USD"), and the order counts, because the same amounts against other names is
-another message. What it cannot see is a change carried by prose alone, in words that are in no
-fact and no state value: "approved" against "declined" between two emails whose data agree.
+another message.
+
+Two things that are not data are compared as well, because they turn the same data into another
+message: the words that deny or take back (`DENIAL`: "not placed", "declined", "refunded"),
+which must occur as often in both emails, and the currencies named, which must be the same when
+both emails name any. What the comparison still cannot see is a change carried by other prose,
+in words that are in no fact and no state value: "approved" against "pending", or two labels
+that changed places while the numbers kept theirs.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any, Iterable
@@ -41,6 +48,23 @@ NUMBER = r"(?:(?<![\w.])-)?(?:\d+(?:\.\d+)*|(?<![\w.])\.\d+)"
 IDENTIFIER = (r"ACCT-[A-Z]+-\d+"  # account ids
               r"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"  # email addresses
               r"|\b[A-Z]{2}\d{3}\b")  # flight codes
+
+
+# Words that deny, refuse or take back what the rest of a sentence says.
+DENIAL = (r"\b(?:not|no|never|none|nor|neither|cannot|without|unable|fail(?:ed|s|ure)?|declin(?:e|ed|es)"
+          r"|reject(?:ed|s)?|den(?:y|ied|ies)|cancel(?:s|ed|led|lation)?|refus(?:e|ed|es|al)|withheld"
+          r"|block(?:ed|s)?|void(?:ed)?|refund(?:ed|s)?|revers(?:e|ed|al)|revoked?|suspended)\b|n't\b")
+CURRENCY = r"\b(?:USD|EUR|GBP|JPY|CNY|CAD|AUD|CHF)\b|[$€£¥]"
+SYMBOL = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY"}
+
+
+def tone(text: str) -> tuple[Counter, frozenset[str]]:
+    """What turns the same data into another message: the denials in a text, by how often each
+    kind occurs, and the currencies it names."""
+    stem = lambda w: "not" if w in ("no", "n't", "never", "none", "nor", "neither", "cannot") else w[:5]  # noqa: E731
+    denials = Counter(stem(w.lower()) for w in re.findall(DENIAL, text, flags=re.IGNORECASE))
+    money = frozenset(SYMBOL.get(w, w.upper()) for w in re.findall(CURRENCY, text, flags=re.IGNORECASE))
+    return denials, money
 
 
 def vocabulary(*fact_lists: Iterable[Fact]) -> set[str]:
@@ -96,6 +120,9 @@ def same_effect(old: dict[str, Any], new: dict[str, Any], vocab: set[str]) -> bo
         if target_old.lower() != target_new.lower():
             return False
         text = lambda c: f"{c.get('subject', '')}\n{c.get('content', '')}"  # noqa: E731
+        (deny_old, money_old), (deny_new, money_new) = tone(text(old)), tone(text(new))
+        if deny_old != deny_new or (money_old and money_new and money_old != money_new):
+            return False
         return mentions(text(old), vocab) == mentions(text(new), vocab)
     if target_old != target_new:
         return False

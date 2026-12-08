@@ -46,9 +46,10 @@ class AnthropicLLM(LLM):
             },
         )
         usage = response.usage
+        served_by = str(getattr(response, "model", "") or "")
         if response.stop_reason == "refusal":
-            return LLMResult({}, usage.input_tokens, usage.output_tokens, refused=True)
+            return LLMResult({}, usage.input_tokens, usage.output_tokens, refused=True, served_by=served_by)
         if response.stop_reason == "max_tokens":
             raise RuntimeError(f"{self.model} hit max_tokens={self.max_tokens}")
         text = next(b.text for b in response.content if b.type == "text")
-        return LLMResult(json.loads(text), usage.input_tokens, usage.output_tokens)
+        return LLMResult(json.loads(text), usage.input_tokens, usage.output_tokens, served_by=served_by)

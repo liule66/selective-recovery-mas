@@ -6,6 +6,15 @@ they imply, given where a fault entered.
             exec, plus exec -> exec edges through shared state).
   fact    : transitive closure over fact provenance: faulty facts -> plan steps
             that cite them -> their executors -> readers of what they wrote.
+
+All three are computed once, before anything is re-executed, from the edges the faulty run
+recorded. That is their limit as recovery policies, and it is kept as it is so that the
+comparison shows it: an edge that the fault itself removed is not there to follow. A step that
+timed out wrote nothing, so the step the plan made depend on it read from an earlier writer or
+found nothing, and its recorded parents do not include the lost unit (`depends_on` orders the
+steps; it is not a recorded read). The closure then leaves that reader out. Recovery by changed
+inputs (`recovery.engine`, scope "changed") decides as it re-executes, so it sees the reader's
+input change once the lost step has run.
 """
 
 from __future__ import annotations

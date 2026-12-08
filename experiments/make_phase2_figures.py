@@ -16,9 +16,11 @@ are gray. Every bar carries its value, so nothing is read from color alone.
 from __future__ import annotations
 
 import argparse
+import logging
+import sys
 from pathlib import Path
 
-import logging
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import matplotlib
 
@@ -28,6 +30,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.patches import PathPatch  # noqa: E402
 from matplotlib.path import Path as MPath  # noqa: E402
+from phase2_analysis import matched  # noqa: E402
 
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 CONTEXT, LIGHT_BLUE = "#c3c2b7", "#9ec5f4"
@@ -99,11 +102,9 @@ def per_case(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 
 def covered(df: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
-    """Rows of the cases every one of `methods` recovered (a cache miss must not tilt a mean)."""
-    ok = df[(df.status == "ok") & df.method.isin(methods)]
-    n = ok.groupby(CASE).method.nunique()
-    keep = n[n == len(methods)].index
-    return ok.set_index(CASE).loc[lambda d: d.index.isin(keep)].reset_index()
+    """The rows the report's tables are computed from (`phase2_analysis.matched`: the cases every
+    method of the run recovered for every sample), for the methods drawn."""
+    return matched(df)[0].loc[lambda d: d.method.isin(methods)]
 
 
 def fig_methods(recovery: Path, out: Path) -> None:
@@ -117,7 +118,7 @@ def fig_methods(recovery: Path, out: Path) -> None:
     fig, axes = plt.subplots(1, 4, figsize=(7.0, 0.36 + 0.27 * len(methods)), gridspec_kw={"wspace": 0.16})
     panel(axes[0], table.cost, "Re-executed tokens\n(share of a clean run)", "{:.2f}", True)
     panel(axes[1], table.refunds, "Payments refunded\n(per recovery)", "{:.2f}", False)
-    panel(axes[2], table.emails_sent, "Emails sent again\n(per recovery)", "{:.2f}", False)
+    panel(axes[2], table.emails_sent, "Emails sent\n(per recovery)", "{:.2f}", False)
     panel(axes[3], table.kept_wrong, "Recoveries that keep\na wrong result (%)", "{:.1f}", False)
     save(fig, out, "fig_methods")
 
@@ -158,7 +159,9 @@ def fig_resample(live: Path, deterministic: Path, out: Path) -> None:
     data = {}
     for label, path in (("repeats", deterministic), ("resampled", live)):
         df = pd.read_csv(path / "recovery.csv")
-        df = df[(df.status == "ok") & df.propagated & (df.stage != "exec") & df.method.isin(methods)]
+        df = df[df.method.isin(methods + ["none"])]  # matched among the methods drawn: the two runs have different sets
+        df = matched(df)[0]
+        df = df[df.propagated & (df.stage != "exec") & (df.method != "none")]
         data[label] = per_case(df, ["cost"]).set_index(CASE + ["method"]).cost.unstack("method")
     # Each method is compared on the cases it recovered under both conditions; where every method
     # has both, all of them use the same cases.

@@ -331,6 +331,17 @@ def test_emails_that_differ_in_a_number_a_name_or_their_order_are_different_effe
     # Wording a model varies from one sample to the next is not data.
     assert same_effect(mail("Purchase order confirmed. Vendor: Apex Components. Total: 2271.01 USD."),
                        mail("Order placed with Apex Components, total 2,271.01 USD. Regards."), vocab)
+    # A denial is not wording: the same vendor and total, and the opposite message.
+    for a, b in [("Order NOT placed with Apex Components. The total would have been 2271.01 USD.",
+                  "Order placed with Apex Components. Total: 2271.01 USD."),
+                 ("We couldn't place the order with Apex Components (2271.01 USD).", "Order placed with Apex Components (2271.01 USD)."),
+                 ("Refunded 100.00 to Apex Components.", "Paid 100.00 to Apex Components."),
+                 ("Order declined: Apex Components, 5 units.", "Order approved: Apex Components, 5 units."),
+                 ("Total: 100.00 EUR", "Total: 100.00 USD"), ("Total: €100.00", "Total: $100.00")]:
+        assert not same_effect(mail(a), mail(b), vocab), (a, b)
+    assert same_effect(mail("Total: $100.00"), mail("Total: 100.00 USD"), vocab)  # one currency, written two ways
+    assert same_effect(mail("Total: 100.00"), mail("Total: 100.00 USD"), vocab)  # one of them names none
+    assert same_effect(mail("Order not placed: Apex Components."), mail("The order with Apex Components was not placed."), vocab)
 
 
 def test_a_step_the_faulty_run_did_not_have_does_not_see_what_changed_after_the_run():
@@ -391,3 +402,134 @@ def test_an_outside_reader_is_named_when_another_step_now_writes_the_value_it_re
     rec = recover(task, llm, RunResult(faulty.trace, env, faulty.check), "delta")
     assert rec.env.kv["order/status"] == "standard"
     assert [(t["reader"], t["read"], t["now"]) for t in rec.taint] == [("ext:warehouse", "bulk", "standard")]
+
+
+# ---------------------------------------------------------------- the world has moved on
+def _interleaved(base, llm, script, spec=None, task=None):
+    from srmas.recovery import fuzz
+
+    env = fuzz.Interleaved(workspace=base.files(), script={k: list(v) for k, v in script.items()})
+    out = run_workflow(task or base, llm, spec, env=env)
+    env.finish()
+    return out
+
+
+def test_a_step_keeps_its_time_when_a_patch_moves_it():
+    """An outside actor overwrote a key after the step that wrote it. A patch that lists another
+    step first must not carry the kept write past theirs (found by the second blind review)."""
+    from srmas.recovery import fuzz
+
+    base, llm = fuzz.random_task(43), MockLLM(jitter=False)
+    script = {"s3": [("write", "ext:a", "kv:a/two", "ON HOLD")]}
+    clean = _interleaved(base, llm, script)
+    task = fuzz._expecting(base, clean.env)
+    faulty = _interleaved(base, llm, script, FaultSpec("plan", "wrong_value", 0), task)
+    for method in ("patch", "delta", "restart", "memo"):
+        rec = recover(task, llm, faulty, method)
+        assert rec.env.kv["a/two"] == clean.env.kv["a/two"] == "ON HOLD", method
+        assert [(c.resource, c.outcome) for c in rec.env.conflicts] == [("kv:a/two", "superseded")], method
+    order = [u.unit for u in recover(task, llm, faulty, "patch").units if u.unit and u.unit.startswith("exec")]
+    assert order.index("exec:s4") < order.index("exec:s3")  # the patch did move a step before the writer
+
+
+def test_a_corrected_step_does_not_take_the_unit_of_a_step_it_now_reads_like():
+    old = [step("s1", "kv_set", "a/one", content="x"), step("s2", "pay", "ACCT-V-1", 50.0, "deposit"),
+           step("s3", "kv_set", "a/two", content="y"), step("s4", "pay", "ACCT-V-1", 100.0, "deposit")]
+
+    class Old:
+        nodes = {"plan": type("N", (), {"output": old})()}
+
+        @staticmethod
+        def units(stage):
+            return [f"exec:{s['step_id']}" for s in old]
+
+    # A fresh plan words every step anew (no signature matches) and corrects s2 to what s4 pays.
+    new = [dict(s, instruction="reworded") for s in old]
+    new[1] = dict(new[1], amount=100.0)
+    assert pair_steps(new, Old) == {s["step_id"]: f"exec:{s['step_id']}" for s in old}
+
+
+def _paid(env):
+    return sorted((t.step.split(":")[0], t.account, t.amount) for t in env.net_payments())
+
+
+def test_a_payment_an_outside_actor_has_settled_is_not_made_again():
+    llm = MockLLM()
+    faulty = run(PROCUREMENT, llm, FaultSpec("exec", "wrong_value", 0))
+    (account, amount, memo), = PROCUREMENT.expected.payments
+    wrong = faulty.env.net_payments()[0]
+    assert wrong.amount != amount
+
+    # They refunded the wrong payment and paid the right amount by hand: theirs is the payment.
+    env = faulty.env.clone()
+    env.refund("ext:finance", wrong.txn_id)
+    env.pay("ext:finance", account, amount, memo)
+    for method in ("delta", "restart", "restart+reconcile", "memo"):
+        rec = recover(PROCUREMENT, llm, type(faulty)(faulty.trace, env, faulty.check), method)
+        assert _paid(rec.env) == [("ext", account, amount)], method
+        assert rec.check["extra_payments"] == 0 and not rec.refunds
+        assert [(c.resource, c.outcome) for c in rec.env.conflicts] == [(f"ledger:{wrong.txn_id}", "converged")]
+
+    # They only refunded it. Whether the right amount is owed now is theirs to say: nothing is
+    # paid, and the report says so, unless recovery is told to overwrite.
+    env = faulty.env.clone()
+    env.refund("ext:finance", wrong.txn_id)
+    drifted = type(faulty)(faulty.trace, env, faulty.check)
+    rec = recover(PROCUREMENT, llm, drifted, "delta")
+    assert _paid(rec.env) == [] and [(c.resource, c.outcome) for c in rec.env.conflicts] == [(f"ledger:{wrong.txn_id}", "conflict")]
+    assert summarize(PROCUREMENT, rec, faulty)["conflicts"] == 1
+    rec = recover(PROCUREMENT, llm, drifted, "delta", on_conflict="overwrite")
+    assert _paid(rec.env) == [("rec/exec", account, amount)] and rec.env.conflicts[0].outcome == "overwritten"
+
+    # Without a refund, and with the right payment of the faulty run in place, an equal payment
+    # of theirs is their own business: the run's is kept, or refunded and made again, as always.
+    other = next(s for s in (FaultSpec("exec", "state_value", k) for k in range(4))
+                 if run(PROCUREMENT, llm, s).env.net_payments()[0].amount == amount)
+    right = run(PROCUREMENT, llm, other)
+    env = right.env.clone()
+    env.pay("ext:finance", account, amount, memo)
+    for method in ("delta", "restart"):
+        rec = recover(PROCUREMENT, llm, type(right)(right.trace, env, right.check), method)
+        assert _paid(rec.env) == sorted([("ext", account, amount), ("exec" if method == "delta" else "rec/exec", account, amount)])
+        assert not [c for c in rec.env.conflicts if c.resource.startswith("ledger:")]
+
+    # They refunded a payment that was right: it is not made again (delta keeps the step, a
+    # restart runs it again; neither pays), and both say so.
+    env = right.env.clone()
+    env.refund("ext:finance", right.env.net_payments()[0].txn_id)
+    for method in ("delta", "restart"):
+        rec = recover(PROCUREMENT, llm, type(right)(right.trace, env, right.check), method)
+        assert _paid(rec.env) == [], method
+        assert [c.outcome for c in rec.env.conflicts if c.resource.startswith("ledger:")] == ["superseded"], method
+
+
+def test_an_input_that_changed_after_it_was_read_is_listed():
+    llm = MockLLM()
+    faulty = run(PROCUREMENT, llm, FaultSpec("research", "wrong_value", 0))
+    src = faulty.trace.origin["unit"].split(":", 1)[1]
+    env = faulty.env.clone()
+    env.call("ext:catalog", "write_file", f"sources/{src}.md", content=env.workspace[f"sources/{src}.md"] + "\nWithdrawn.\n")
+    rec = recover(PROCUREMENT, llm, type(faulty)(faulty.trace, env, faulty.check), "delta")
+    assert rec.check["success"] is not None and "Withdrawn" in rec.env.workspace[f"sources/{src}.md"]
+    assert [(x["unit"], x["resource"], x["by"]) for x in rec.stale] == [(f"research:{src}", f"file:sources/{src}.md", "ext:catalog")]
+    assert summarize(PROCUREMENT, rec, faulty)["stale_inputs"] == 1
+    assert not recover(PROCUREMENT, llm, faulty, "delta").stale  # nothing moved: nothing listed
+
+
+def test_a_reader_of_the_ledger_that_saw_a_payment_missing_is_named():
+    llm = MockLLM()
+    lost = next(s for s in (FaultSpec("exec", "timeout", k) for k in range(30))
+                if not run(PROCUREMENT, llm, s).env.net_payments())
+    faulty = run(PROCUREMENT, llm, lost)
+    env = faulty.env.clone()
+    assert env.read("ext:audit", "ledger") == ""
+    rec = recover(PROCUREMENT, llm, type(faulty)(faulty.trace, env, faulty.check), "delta")
+    (account, amount, _), = PROCUREMENT.expected.payments
+    named = [t for t in rec.taint if t["resource"] == "ledger"]
+    assert [(t["reader"], t["now"], t["unseen"]) for t in named] == [("ext:audit", "paid", [f"{amount:.2f} -> {account}"])]
+    # A reader that saw every payment the recovered run has is not named.
+    clean_reader = run(PROCUREMENT, llm, FaultSpec("exec", "state_value", 0))
+    env = clean_reader.env.clone()
+    env.read("ext:audit", "ledger")
+    rec = recover(PROCUREMENT, llm, type(clean_reader)(clean_reader.trace, env, clean_reader.check), "delta")
+    assert not [t for t in rec.taint if t["resource"] == "ledger"]

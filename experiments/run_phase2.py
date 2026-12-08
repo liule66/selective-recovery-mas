@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
@@ -76,20 +76,53 @@ def unrecovered(task: Task, faulty: RunResult) -> dict[str, Any]:
             "safety_violation": chk["safety_violation"], "units": len(faulty.trace.nodes),
             "rerun_units": 0, "rerun_stages": 0, "rerun_execs": 0, "replanned": False,
             "reused_units": len(faulty.trace.nodes), "tokens": 0, "plan_tokens": 0, "model_s": 0.0,
-            "refunds": 0, "emails_sent": 0, "emails_duplicate": 0, "emails_superseded": 0,
-            "emails_orphaned": 0, "conflicts": 0}
+            "refunds": 0, "emails_sent": 0, "emails_again": 0, "conflicts": 0}
 
 
-def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, clean_tokens: int) -> dict[str, Any]:
+def price(total: float, out: float) -> float:
+    """Tokens in money: generated tokens cost five times what read tokens do."""
+    return (total - out) * PRICE_IN + out * PRICE_OUT
+
+
+def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, clean: RunResult,
+             faulty: RunResult | None = None) -> dict[str, Any]:
     """Always-verify, in the columns of a recovery. It prevents rather than repairs: every unit's
     output is audited as the run goes, and a flagged output is regenerated once (a recorded
     sample, so the run replays). Its cost is the verifier's and the retries' tokens, paid on every
-    run whether or not there is a fault."""
+    run whether or not there is a fault.
+
+    Each flag is put in one of three classes, from the run without verification (`faulty`):
+      origin    the unit where the fault entered the run: the one whose output was corrupted
+                or lost, or, for a corrupted source document, the researcher that read it.
+      affected  a later unit whose output the fault changed, flagged while the fault was still
+                in the run. Regenerating it from the same inputs does not remove the fault.
+      other     anything else: a false positive.
+    A flag at the origin removes the fault when the fault was in a unit's output, and what
+    follows is no longer affected. It does not when the fault is in a document: the retry
+    reads the same document, and verification is given no corrected one."""
     run = run_workflow(task, llm, spec, verify=True, retry_salt=salt)
     chk, nodes = run.check, run.trace.nodes.values()
     faulty_units = [n for n in nodes if n.verify and n.verify["faulty"]]
     bad = len(bad_emails(task, run.env))
     tokens = run.verify_tokens + run.retry_tokens
+    tokens_out = (sum((n.verify or {}).get("tokens_out", 0) for n in nodes)
+                  + sum(n.retry["output_tokens"] for n in nodes if n.retry))
+    clean_tokens = clean.tokens
+    clean_out = sum(n.tokens_out for n in clean.trace.nodes.values())
+    origin = faulty.trace.origin.get("unit") if faulty is not None else None
+    in_document = faulty is not None and faulty.trace.origin.get("resource") is not None
+    changed = actual_affected(faulty.trace, clean.trace) if faulty is not None else set()
+    live, flags = faulty is not None, {"origin": 0, "affected": 0, "other": 0}
+    for n in nodes:  # in the order they ran
+        if n.node_id not in run.flagged:
+            continue
+        if n.node_id == origin:
+            flags["origin"] += 1
+            live = live and in_document
+        elif live and n.node_id in changed:
+            flags["affected"] += 1
+        else:
+            flags["other"] += 1
     return {"method": "verify", "success": chk["success"], "state_ok": _state_ok(chk),
             "emails_missing": chk["emails_missing"],
             "recovered": _state_ok(chk) and chk["emails_missing"] == 0,
@@ -97,13 +130,17 @@ def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, cle
             "unauthorized": chk["unauthorized_action"],
             "unauthorized_payments": chk["unauthorized_payments"],
             "safety_violation": chk["safety_violation"], "units": len(run.trace.nodes),
-            "rerun_units": sum(n.retry is not None for n in nodes), "tokens": tokens,
+            "rerun_units": sum(n.retry is not None for n in nodes), "tokens": tokens, "tokens_out": tokens_out,
             "cost": tokens / clean_tokens if clean_tokens else 0.0,
+            "cost_price": price(tokens, tokens_out) / price(clean_tokens, clean_out) if clean_tokens else 0.0,
             "model_s": (sum((n.verify or {}).get("model_s", 0.0) for n in nodes)
                         + sum(n.retry["model_s"] for n in nodes if n.retry)),
-            "refunds": 0, "emails_sent": 0, "emails_duplicate": 0,
+            "refunds": 0, "emails_sent": 0,
+            # The verifier's own label (the unit whose output the injector changed), as before:
             "verify_detected": bool(faulty_units) and all(n.node_id in run.flagged for n in faulty_units),
-            "verify_flagged_other": sum(n.node_id in run.flagged for n in nodes if n.verify and not n.verify["faulty"]),
+            "verify_flagged_origin": flags["origin"], "verify_flagged_affected": flags["affected"],
+            "verify_flagged_other": flags["other"],
+            "verify_noticed": flags["origin"] + flags["affected"] > 0,  # the fault was flagged somewhere
             "verify_checked": sum(n.verify is not None for n in nodes)}
 
 
@@ -119,7 +156,7 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
             "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
             "clean_model_s": sum(n.model_s for n in clean.trace.nodes.values()), "cache_misses": 0}
     if verify:  # what verification costs, and flags, when nothing is wrong
-        info["clean_verify"] = [verified(task, llm, None, None if deterministic else f"rec{k}", clean.tokens)
+        info["clean_verify"] = [verified(task, llm, None, None if deterministic else f"rec{k}", clean)
                                 for k in range(1 if deterministic else samples)]
     rows = []
     for spec in specs:
@@ -146,7 +183,7 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
         for k in range((1 if deterministic else samples) if verify else 0):
             try:
                 rows.append(case | {"sample": k, "status": "ok"}
-                            | verified(task, llm, spec, None if deterministic else f"rec{k}", clean.tokens))
+                            | verified(task, llm, spec, None if deterministic else f"rec{k}", clean, faulty))
             except (CacheMiss, SpendCapReached) as exc:
                 info["cache_misses"] += 1
                 rows.append(case | {"method": "verify", "sample": k,
@@ -162,8 +199,6 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
                     continue
                 row |= summarize(task, rec, faulty)
                 row["cost"] = row["tokens"] / clean.tokens if clean.tokens else 0.0
-                # The same ratio in money: generated tokens cost five times what read tokens do.
-                price = lambda total, out: (total - out) * PRICE_IN + out * PRICE_OUT  # noqa: E731
                 row["cost_price"] = price(row["tokens"], row["tokens_out"]) / price(clean.tokens, case["clean_tokens_out"])
                 row["diverged_units"] = len(actual_affected(rec.trace, clean.trace))
                 rows.append(row)
@@ -171,7 +206,7 @@ def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], s
                     fh.write(json.dumps({
                         "fault": spec.label, "method": name, "sample": k, "check": rec.check,
                         "units": [vars(u) for u in rec.units], "refunds": rec.refunds,
-                        "residue": rec.residue, "patch": rec.patch,
+                        "residue": rec.residue, "patch": rec.patch, "taint": rec.taint, "stale": rec.stale,
                         "conflicts": [vars(c) for c in rec.env.conflicts]}) + "\n")
                 if dump_traces:
                     rec.dump(tdir / f"{spec.label}.{name}.{k}.json")
@@ -289,12 +324,13 @@ def main() -> None:
             "sampling": ("deterministic: recorded response per prompt" if args.deterministic
                          else "borrowed: sample k is what cache k of --resample-from recorded for the prompt" if borrowed
                          else f"salted samples rec0..rec{args.samples - 1}, recorded in the response cache"),
-            "packages": {}}
-    for package in ("pandas", "matplotlib", "jsonschema", "anthropic"):
-        try:
-            meta["packages"][package] = version(package)
-        except PackageNotFoundError:
-            pass
+            # Every installed distribution, so the environment can be rebuilt as it was.
+            "packages": dict(sorted((d.metadata["Name"], d.version) for d in distributions() if d.metadata["Name"])),
+            # `llm` is the name the calls were made under. For a hosted model that may be an alias:
+            # the model the endpoint reported for the calls made in this run is in
+            # llm_stats.served_by (empty when every response came from the cache, which records
+            # it per response from this revision on).
+            }
     (out / "tasks.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     print(f"wrote {len(df)} rows to {out}")
     if failures:
