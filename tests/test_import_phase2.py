@@ -47,3 +47,25 @@ def test_a_response_is_left_out_only_when_a_merged_cache_holds_the_same_bytes(tm
     kept = sorted(p.name for p in (dest / "response_cache").glob("*.json"))
     assert kept == ["answered_twice.json", "new.json", "only_in_a_repeat.json"]
     assert (dest / "response_cache" / "answered_twice.json").read_text() == '{"data": 2}'
+
+
+def test_an_absolute_path_a_benchmark_records_is_rewritten(tmp_path, monkeypatch):
+    """A benchmark's arguments name the directories it ran in; the import keeps only their names."""
+    import json
+
+    importer = load_importer()
+    monkeypatch.setattr(importer, "ROOT", tmp_path)
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "bench.json").write_text(json.dumps({"config": {"out": "/home/someone/runs/restore_bench", "repeats": 7},
+                                                "median_ms": 1.5}))
+    (run / "cold_bench.json").write_text(json.dumps({"config": {"run_dir": "/home/someone/runs/dev", "runs": 24}}))
+    dest = tmp_path / "results/phase2_bench"
+    monkeypatch.setattr(sys, "argv", ["import", str(run), str(dest)])
+    importer.main()
+    bench = json.loads((dest / "bench.json").read_text())
+    assert bench["config"] == {"out": "<run directory>/restore_bench", "repeats": 7}
+    assert bench["median_ms"] == 1.5 and "config.out" in bench["imported"]["rewritten"]
+    cold = json.loads((dest / "cold_bench.json").read_text())
+    assert cold["config"] == {"run_dir": "<run directory>/dev", "runs": 24}
+    assert "/home/someone" not in (dest / "bench.json").read_text() + (dest / "cold_bench.json").read_text()

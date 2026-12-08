@@ -89,6 +89,22 @@ def main() -> None:
                             "response_cache": (f"{n_new} responses new to the repository; replay with the Phase 1 "
                                                "caches copied into the same directory") if args.cache else "not copied"}
         meta_path.write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+    # The benchmarks and the randomized check record their arguments too: an absolute path among
+    # them names the machine the run was made on, and is rewritten as in tasks.json.
+    for name in ("bench.json", "cold_bench.json", "summary.json"):
+        path = dest / name
+        if not path.exists():
+            continue
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        config = rec.get("config") if isinstance(rec.get("config"), dict) else {}
+        rewritten = {}
+        for key, value in config.items():
+            if isinstance(value, str) and value.startswith("/"):
+                rewritten[f"config.{key}"] = "an absolute path outside the repository"
+                config[key] = f"<run directory>/{Path(value).name}"
+        if rewritten:
+            rec["imported"] = {"into": str(dest), "rewritten": rewritten}
+            path.write_text(json.dumps(rec, indent=1, default=str), encoding="utf-8")
     print(f"imported {run} into {dest}: {n_traces} trace files, {n_new} new responses")
 
 

@@ -212,6 +212,8 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
               + f"recoveries in the text count {'it as a failure' if one else 'them as failures'}.")
     if meta["llm_stats"].get("live_calls"):
         m.put(f"{p}RetriedCalls", f"{meta['llm_stats'].get('retried_calls', 0):,}")
+        retried, live = meta["llm_stats"].get("retried_calls", 0), meta["llm_stats"]["live_calls"]
+        m.put(f"{p}RetriedOf", f"{'none' if retried == 0 else f'{retried:,}'} of the {live:,}")
         m.put(f"{p}UnusableSentence", unusable_sentence(meta["llm_stats"]))
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
@@ -276,6 +278,14 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             wrong_runs = set(map(tuple, none[none.bad_emails > 0][CASE].values))
             silent = set(map(tuple, mine[mine.bad_emails_unreported > 0][CASE].values))
             m.put(f"{q}UnreportedRuns", some(len(silent & wrong_runs)) + " of them")
+
+    # The fingerprint methods' reuse of a wrong result, as one sentence that names whose count is whose.
+    kept_rows = {k: int((df[df.method == k].reused_wrong > 0).sum()) for k in ("delta", "memo", "patch")}
+    m.put(f"{p}PrintKeptWrongSentence",
+          "The three methods that decide by fingerprint reused a wrong result in none of their recoveries."
+          if not any(kept_rows.values()) else
+          f"Of the methods that decide by fingerprint, delta recovery reused a wrong result in {kept_rows['delta']:,} "
+          f"recoveries, memoized replay in {kept_rows['memo']:,} and the patch in {kept_rows['patch']:,}.")
 
     # How far a method's mean moves between samples, at most over the methods (Table 1's spread).
     per_sample = (df[df.method != "none"].assign(recovered=df.recovered.astype(float))
@@ -409,11 +419,20 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         df[CASE + ["family"]].drop_duplicates(), on=CASE)
     by_family = rec.pivot_table(index="method", columns="family", values="recovered")
     if p == "Held" and "timeout" in by_family.columns:
-        tm = by_family["timeout"]
-        by_print = [k for k in ("memo", "delta", "patch") if k in tm.index]
-        by_edges = [k for k in ("message", "fact") if k in tm.index]
-        m.claim(f"{p}: every method that decides by fingerprint recovers more timeouts than message and fact closure",
-                tm[by_print].min() > tm[by_edges].max())
+        # A timed-out step's reader has no edge in the faulty run: the edge methods keep a wrong result
+        # in its place, the fingerprint methods none (a recovery's failure can still come from what it
+        # re-executed, as the patch's do).
+        tmo = df[df.ftype == "timeout"]
+        edges, prints = tmo[tmo.method.isin(["message", "fact"])], tmo[tmo.method.isin(["memo", "delta", "patch"])]
+        m.put(f"{p}TimeoutEdgeKeptWrong", int((edges.reused_wrong > 0).sum()))
+        m.put(f"{p}TimeoutEdgeRows", f"{len(edges):,}")
+        m.put(f"{p}TimeoutPrintKeptWrong", some(int((prints.reused_wrong > 0).sum())))
+        patch = tmo[tmo.method == "patch"]
+        m.put(f"{p}TimeoutPatchFailed", int((~patch.recovered.astype(bool)).sum()))
+        m.claim(f"{p}: no method that decides by fingerprint keeps a wrong result after a timeout",
+                not (prints.reused_wrong > 0).any())
+        m.claim(f"{p}: the patch's failed timeout recoveries kept no wrong result",
+                not (patch[~patch.recovered.astype(bool)].reused_wrong > 0).any())
     if {"verify", "none"} <= set(by_family.index) and "source document" in by_family.columns:
         v, n0 = by_family.loc["verify", "source document"], by_family.loc["none", "source document"]
         m.put(f"{p}SourceVerifyAgainstNone", "as often as with no recovery at all" if pct(v) == pct(n0)
@@ -636,11 +655,26 @@ def main() -> None:
         m.put("BenchSnapRestoreMs", num(big.snapshot_restore_s * 1e3, 0))
         m.put("BenchLogRestoreMs", num(big.log_restore_s * 1e3, 1))
         m.put("BenchLogRestoreSmallMs", num(small.log_restore_s * 1e3, 1))
+        m.put("BenchLogRestoreMaxMs", num(b.log_restore_s.max() * 1e3, 1))  # the log restore's slowest size
         m.put("BenchLogBytes", int(big.log_bytes))
         m.put("BenchLost", int(big.outside_writes_lost_snapshot))
         bench_meta = json.loads((bench / "bench.json").read_text())
         m.put("BenchRepeats", bench_meta["config"]["repeats"])
         m.claim("phase2_restore_bench was recorded from a committed working tree", bench_meta.get("working_tree_dirty") is False)
+    # The same benchmark as the offline suite ran it, among the other steps: the text says why the
+    # figure is from a run of its own, and this is the evidence.
+    suite = root / "phase2_restore_bench_suite"
+    if (suite / "restore_bench.csv").exists():
+        s = pd.read_csv(suite / "restore_bench.csv")
+        first, second = s.iloc[0], s.iloc[1]
+        m.put("BenchSuiteFirstKeys", f"{int(first['keys']):,}")
+        m.put("BenchSuiteSecondKeys", f"{int(second['keys']):,}")
+        m.claim("in the suite's restore run every operation took longer at its first size than at its second",
+                all(first[c] > second[c] for c in ("snapshot_s", "snapshot_restore_s", "log_restore_s")))
+        m.claim("the restore run the figure shows and the suite's were made at the same revision",
+                (bench / "bench.json").exists()
+                and json.loads((suite / "bench.json").read_text())["code_revision"]
+                == json.loads((bench / "bench.json").read_text())["code_revision"])
     tracking = root / "phase2_tracking_bench"
     if (tracking / "bench.json").exists():
         t = json.loads((tracking / "bench.json").read_text())
@@ -661,6 +695,9 @@ def main() -> None:
             q1, _, q3 = statistics.quantiles([r[key] for r in c["runs"]], n=4)
             m.put(name, f"{q1:,.0f}--{q3:,.0f}")
         m.put("ColdSame", c["same_as_recorded"])
+        m.put("ColdSameOf", of(c["same_as_recorded"], len(c["runs"])))
+        m.claim("a recovery started on its own takes about what starting Python and the model client take alone (within a quarter)",
+                abs(c["median_cold_ms"] - c["median_startup_ms"]) <= 0.25 * c["median_startup_ms"])
         m.claim("phase2_cold_bench was recorded from a committed working tree", c.get("working_tree_dirty") is False)
 
     # ---- what else the machine was doing while the timings ran
@@ -712,7 +749,8 @@ def main() -> None:
         frozen = json.loads(held.read_text())["code_revision"]
         for key, name in (("phase2_dev", "tasks.json"), ("phase2_dev_deterministic", "tasks.json"),
                           ("phase2_dev_borrowed", "tasks.json"), ("phase2_drift", "tasks.json"),
-                          ("phase2_restore_bench", "bench.json"), ("phase2_tracking_bench", "bench.json"),
+                          ("phase2_restore_bench", "bench.json"), ("phase2_restore_bench_suite", "bench.json"),
+                          ("phase2_tracking_bench", "bench.json"),
                           ("phase2_cold_bench", "cold_bench.json"), ("phase2_fuzz", "summary.json"),
                           ("phase2_fuzz_before", "summary.json")):
             f = root / key / name
@@ -728,7 +766,9 @@ def main() -> None:
     for text, holds in m.claims:
         print(f"  {'holds' if holds else 'FAILS'}: {text}")
     if args.check:
-        missing = sorted(used_macros(Path(args.check).read_text(encoding="utf-8")) - set(m.items))
+        # With --no-tests the test count is left out on purpose, so it is not missing.
+        skipped = {"TestsTotal"} if args.no_tests else set()
+        missing = sorted(used_macros(Path(args.check).read_text(encoding="utf-8")) - set(m.items) - skipped)
         if missing:
             sys.exit(f"{args.check} uses {len(missing)} macros that no result file gave: {', '.join(missing)}")
         wrong = [text for text, holds in m.claims if not holds]
