@@ -78,6 +78,8 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    # Other work on the machine slows every timing here; what it was is recorded with the result.
+    load_at_start = os.getloadavg()
     run_dir, out = Path(args.run_dir), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     seen = recorded(run_dir, args.method)
@@ -122,6 +124,7 @@ def main() -> None:
     (out / "cold_bench.json").write_text(json.dumps({
         "config": vars(args), "python": platform.python_version(), "machine": platform.machine(),
         "system": platform.platform(), **source_identity(), "runs": rows,
+        "load_average": {"start": load_at_start, "end": os.getloadavg(), "cpus": os.cpu_count()},
         "median_cold_ms": med("cold_ms"), "median_startup_ms": med("startup_ms"), "median_steady_ms": med("steady_ms"),
         "same_as_recorded": sum(r["same_as_recorded"] for r in rows)}, indent=1), encoding="utf-8")
 

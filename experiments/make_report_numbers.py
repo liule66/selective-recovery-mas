@@ -564,6 +564,26 @@ def main() -> None:
         m.put("ColdSame", c["same_as_recorded"])
         m.claim("phase2_cold_bench was recorded from a committed working tree", not c.get("working_tree_dirty"))
 
+    # ---- what else the machine was doing while the timings ran
+    loads, cpus, unrecorded = [], set(), []
+    for f in (root / "phase2_restore_bench" / "bench.json", root / "phase2_tracking_bench" / "bench.json",
+              root / "phase2_cold_bench" / "cold_bench.json"):
+        if not f.exists():
+            continue
+        rec = json.loads(f.read_text())
+        if "load_average" not in rec:
+            unrecorded.append(f.parent.name)
+            continue
+        loads += [rec["load_average"]["start"][0], rec["load_average"]["end"][0]]
+        cpus.add(rec["load_average"]["cpus"])
+    m.claim("every timing benchmark recorded the machine's load"
+            + (f" (not {', '.join(unrecorded)})" if unrecorded else ""), not unrecorded)
+    if loads:
+        lo, hi = min(loads), max(loads)
+        m.put("TimingSentence", f"These timings and those of Fig.~\\ref{{fig:restore}} ran on a "
+              f"{'/'.join(map(str, sorted(cpus)))}-core Mac at a one-minute load average of "
+              + (f"{lo:.0f}." if round(lo) == round(hi) else f"{lo:.0f} to {hi:.0f}."))
+
     # ---- the randomized check: recoveries of random tasks against a fault-free run
     for key, prefix in (("phase2_fuzz", "Fuzz"), ("phase2_fuzz_before", "FuzzBefore")):
         if not (root / key / "summary.json").exists():

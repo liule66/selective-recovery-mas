@@ -462,7 +462,7 @@ over the development tasks), next to tens of seconds of model time. With every m
 answered from the cache, the engine recovers a stored run in \ColdSteadyMs\,ms in a running process
 (median of \ColdRuns{} runs). Started on its own (\code{python -m srmas.recovery RUN.json}, which
 prints the report), a recovery takes \ColdMs\,ms (quartiles \ColdIqrMs), and starting Python and loading the model
-client's library alone take \ColdStartupMs\,ms (\ColdStartupIqrMs). It reaches the recorded result in \ColdSame{} of the \ColdRuns{} runs.
+client's library alone take \ColdStartupMs\,ms (\ColdStartupIqrMs). It reaches the recorded result in \ColdSame{} of the \ColdRuns{} runs. \TimingSentence
 
 \para{Checking the engine.} A generator draws random tasks whose steps read and write each other's
 keys, pay and send email; faults; re-plans that reword, reorder, add and drop steps; and outside

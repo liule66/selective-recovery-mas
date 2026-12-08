@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import shutil
 import sqlite3
@@ -92,6 +93,8 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=7)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    # Other work on the machine slows every timing here; what it was is recorded with the result.
+    load_at_start = os.getloadavg()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -116,6 +119,7 @@ def main() -> None:
     (out / "bench.json").write_text(json.dumps({
         "config": vars(args), "python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
         "machine": platform.machine(), "system": platform.platform(), **source_identity(),
+        "load_average": {"start": load_at_start, "end": os.getloadavg(), "cpus": os.cpu_count()},
         "run_writes": len(RUN_WRITERS)}, indent=1), encoding="utf-8")
 
 

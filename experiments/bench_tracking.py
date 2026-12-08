@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import statistics
 import sys
@@ -66,6 +67,8 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=200)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    # Other work on the machine slows every timing here; what it was is recorded with the result.
+    load_at_start = os.getloadavg()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     llm = MockLLM()  # no cache directory: every call is computed, in all three configurations
@@ -94,6 +97,7 @@ def main() -> None:
     (out / "bench.json").write_text(json.dumps({
         "config": vars(args), "python": platform.python_version(), "machine": platform.machine(),
         "system": platform.platform(), **source_identity(),
+        "load_average": {"start": load_at_start, "end": os.getloadavg(), "cpus": os.cpu_count()},
         "median_added_ms_per_run": float(df.tracking_added_ms.median()),
         "max_added_ms_per_run": float(df.tracking_added_ms.max()),
         "median_added_us_per_unit": float((1000 * df.tracking_added_ms / df.units).median())}, indent=1),
