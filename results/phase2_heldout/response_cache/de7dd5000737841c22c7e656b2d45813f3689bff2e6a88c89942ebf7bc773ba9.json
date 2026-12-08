@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-NNX-4638", "amount": 1321.92, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 781, "output_tokens": 54, "refused": false, "elapsed_s": 0.5876, "wall_s": 0.5884, "served_by": "claude-haiku-5-5"}

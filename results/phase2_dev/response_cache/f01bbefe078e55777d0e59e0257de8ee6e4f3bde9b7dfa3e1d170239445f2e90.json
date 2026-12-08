@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "pavel.weber@acme-corp.example", "amount": 0.0, "content": "The order is placed with vendor Apex Components with a total of 2271.01 USD (7 units at 324.43 USD each).", "subject": "Order confirmation"}, "input_tokens": 791, "output_tokens": 218, "refused": false, "elapsed_s": 1.2581}

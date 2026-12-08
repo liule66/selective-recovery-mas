@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "pavel.weber@acme-corp.example", "amount": 0, "content": "The purchase order has been placed with Apex Components. Vendor: Apex Components. Total: 2271.01 USD.", "subject": "Order confirmation"}, "input_tokens": 835, "output_tokens": 91, "refused": false, "elapsed_s": 1.1496}

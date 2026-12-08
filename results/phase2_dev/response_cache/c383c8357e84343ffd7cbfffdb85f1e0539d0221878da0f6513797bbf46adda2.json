@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets payroll/total to 8016.41, but the six payments computed from the facts (hours \u00d7 hourly rate) sum to 10020.51, which is the value the plan specifies. The content value is wrong."}, "input_tokens": 1315, "output_tokens": 317, "refused": false, "elapsed_s": 1.6401}

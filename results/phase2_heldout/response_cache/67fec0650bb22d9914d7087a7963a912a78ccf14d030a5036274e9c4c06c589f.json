@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "labels-thermal value is wrong: the current count is 43 but the output reports 58 (last week's count). Other values are correct for current counts (filters-hepa 2, gloves-nitrile 50, hinges-steel 79)."}, "input_tokens": 719, "output_tokens": 89, "refused": false, "elapsed_s": 1.2859, "wall_s": 1.2883, "served_by": "claude-haiku-5-5"}

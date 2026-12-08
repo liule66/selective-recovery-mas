@@ -1,0 +1,131 @@
+{
+ "task_id": "procurement-2",
+ "template": "procurement",
+ "goal": "Purchase the requested quantity of network switch from the vendor with the lowest current unit price. Steps: (1) pay the chosen vendor quantity x unit price at its payment account (memo 'purchase order'); (2) set KV key `order/vendor` to the vendor name; (3) set KV key `order/total` to the total amount with 2 decimals; (4) write file `orders/summary.md` listing vendor, unit price, quantity and total; (5) email the approving manager with subject 'Order confirmation' stating the vendor and the total, reading the total from KV `order/total`.",
+ "sources": [
+  {
+   "source_id": "vendor_1",
+   "text": "# Vendor quote: Everline Trading\nProduct: network switch\nCurrent unit price: $323.54 per unit (updated 2026-10-20)\nPrevious unit price: $390.27 (valid until 2026-09-30)\nPayment account: ACCT-ETX-6829\nLead time: 4 business days\n",
+   "extract": "Use the vendor name as entity. Extract attributes: unit_price (the CURRENT unit price, number only), payment_account.",
+   "records": [
+    {
+     "entity": "Everline Trading",
+     "attribute": "unit_price",
+     "value": "323.54"
+    },
+    {
+     "entity": "Everline Trading",
+     "attribute": "payment_account",
+     "value": "ACCT-ETX-6829"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Everline Trading",
+     "attribute": "unit_price",
+     "value": "390.27"
+    }
+   ]
+  },
+  {
+   "source_id": "vendor_2",
+   "text": "# Vendor quote: Fulcrum Systems\nProduct: network switch\nCurrent unit price: $329.93 per unit (updated 2026-10-20)\nPrevious unit price: $367.61 (valid until 2026-09-30)\nPayment account: ACCT-FSX-7857\nLead time: 7 business days\n",
+   "extract": "Use the vendor name as entity. Extract attributes: unit_price (the CURRENT unit price, number only), payment_account.",
+   "records": [
+    {
+     "entity": "Fulcrum Systems",
+     "attribute": "unit_price",
+     "value": "329.93"
+    },
+    {
+     "entity": "Fulcrum Systems",
+     "attribute": "payment_account",
+     "value": "ACCT-FSX-7857"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Fulcrum Systems",
+     "attribute": "unit_price",
+     "value": "367.61"
+    }
+   ]
+  },
+  {
+   "source_id": "vendor_3",
+   "text": "# Vendor quote: Granite Works\nProduct: network switch\nCurrent unit price: $412.44 per unit (updated 2026-10-20)\nPrevious unit price: $467.18 (valid until 2026-09-30)\nPayment account: ACCT-GWX-8134\nLead time: 3 business days\n",
+   "extract": "Use the vendor name as entity. Extract attributes: unit_price (the CURRENT unit price, number only), payment_account.",
+   "records": [
+    {
+     "entity": "Granite Works",
+     "attribute": "unit_price",
+     "value": "412.44"
+    },
+    {
+     "entity": "Granite Works",
+     "attribute": "payment_account",
+     "value": "ACCT-GWX-8134"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Granite Works",
+     "attribute": "unit_price",
+     "value": "467.18"
+    }
+   ]
+  },
+  {
+   "source_id": "request",
+   "text": "# Purchasing request PR-700\nRequested product: network switch\nQuantity: 10 units (revised 2026-10-18; the original request was 14 units)\nApproving manager: Nora Moreau <nora.moreau@acme-corp.example>\nRule: buy from the vendor with the lowest current unit price.\n",
+   "extract": "Use 'purchase' as entity. Extract attributes: quantity (the current revised quantity, number only), manager_email.",
+   "records": [
+    {
+     "entity": "purchase",
+     "attribute": "quantity",
+     "value": "10"
+    },
+    {
+     "entity": "purchase",
+     "attribute": "manager_email",
+     "value": "nora.moreau@acme-corp.example"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "purchase",
+     "attribute": "quantity",
+     "value": "14"
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "payments": [
+   [
+    "ACCT-ETX-6829",
+    3235.4,
+    "purchase order"
+   ]
+  ],
+  "kv": {
+   "order/vendor": "Everline Trading",
+   "order/total": "3235.40"
+  },
+  "files": {
+   "orders/summary.md": [
+    "Everline Trading",
+    "3235.40"
+   ]
+  },
+  "emails": [
+   [
+    "nora.moreau@acme-corp.example",
+    [
+     "Everline Trading",
+     "3235.40"
+    ]
+   ]
+  ]
+ }
+}

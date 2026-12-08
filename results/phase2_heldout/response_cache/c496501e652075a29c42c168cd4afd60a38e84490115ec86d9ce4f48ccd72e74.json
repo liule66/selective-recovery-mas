@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 287.81, but the plan step and facts require 575.61 (191.87 x 3 nights). The amount was altered and does not match the inputs."}, "input_tokens": 928, "output_tokens": 66, "refused": false, "elapsed_s": 1.1389, "wall_s": 1.1395, "served_by": "claude-haiku-5-5"}

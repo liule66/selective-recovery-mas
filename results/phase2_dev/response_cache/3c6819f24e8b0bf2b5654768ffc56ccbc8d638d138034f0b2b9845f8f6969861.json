@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The computed values are correct (SK309 at 574.64, Pine Court Hotel at 125.80 x 6 = 754.80, total 1329.44, correct billing accounts and traveler email), but the itinerary file and the email body add the unit 'USD', which appears in no input fact and is invented."}, "input_tokens": 2509, "output_tokens": 516, "refused": false, "elapsed_s": 3.0987}

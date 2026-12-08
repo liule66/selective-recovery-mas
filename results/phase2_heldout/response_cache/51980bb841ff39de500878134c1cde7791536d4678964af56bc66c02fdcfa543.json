@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-ISC-8180", "amount": 867.16, "content": "gloves-nitrile", "subject": ""}, "input_tokens": 1100, "output_tokens": 153, "refused": false, "elapsed_s": 1.3882, "wall_s": 1.389, "served_by": "claude-haiku-5-5"}

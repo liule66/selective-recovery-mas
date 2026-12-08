@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The email states the total as 721.68 USD, but no input specifies a currency; the USD label is unsupported. The numbers themselves check out: 393.45 + 3 x 109.41 = 721.68, matching kv:trip/total, and the recipient, subject, flight and hotel match the inputs."}, "input_tokens": 911, "output_tokens": 365, "refused": false, "elapsed_s": 2.4184}

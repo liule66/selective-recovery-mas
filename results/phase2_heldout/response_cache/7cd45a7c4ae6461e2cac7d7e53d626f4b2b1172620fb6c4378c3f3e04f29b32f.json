@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "orders/summary.md", "amount": 0, "content": "# Order Summary\n\nVendor: Helix Wholesale\nUnit price: 374.59 USD\nQuantity: 4\nTotal: 1498.36 USD", "subject": ""}, "input_tokens": 867, "output_tokens": 97, "refused": false, "elapsed_s": 0.9434, "wall_s": 0.9469, "served_by": "claude-haiku-5-5"}

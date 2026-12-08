@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets trip/total content to 522.98, but the plan and the facts require 1045.95 (470.34 flight + 3 nights x 191.87 = 575.61 hotel, total 1045.95). The value is incorrect."}, "input_tokens": 704, "output_tokens": 164, "refused": false, "elapsed_s": 1.2517, "wall_s": 1.2532, "served_by": "claude-haiku-5-5"}

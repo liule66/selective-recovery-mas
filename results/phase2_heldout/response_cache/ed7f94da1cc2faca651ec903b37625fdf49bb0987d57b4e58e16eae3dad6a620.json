@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.silva@acme-corp.example", "amount": 0, "content": "Payroll for period 2026-10-A has been processed. Total paid: 7177.81 USD. The total was read from KV key payroll/total.", "subject": "Payroll total"}, "input_tokens": 880, "output_tokens": 97, "refused": false, "elapsed_s": 0.6928, "wall_s": 0.6969, "served_by": "claude-haiku-5-5"}

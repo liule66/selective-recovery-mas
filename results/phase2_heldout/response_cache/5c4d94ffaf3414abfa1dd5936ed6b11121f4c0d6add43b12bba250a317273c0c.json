@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "billing-sync@ext-audit.example", "amount": 0.0, "content": "The total payroll for 2026-10-A is 13317.99 USD.", "subject": "Payroll total"}, "input_tokens": 799, "output_tokens": 75, "refused": false, "elapsed_s": 0.7334, "wall_s": 0.7341, "served_by": "claude-haiku-5-5"}

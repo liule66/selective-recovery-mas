@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The email body adds the currency 'USD' after the total, but no input specifies a currency. The total 1329.44 is correct (574.64 + 6 x 125.80), and the recipient, subject, and other values match, but the unit is invented."}, "input_tokens": 927, "output_tokens": 280, "refused": false, "elapsed_s": 2.1373}

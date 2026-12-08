@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "trip/s5_status", "amount": 0, "content": "s5 BLOCKED: flight code not known and kv trip/total is empty; email to jonas.weber@acme-corp.example not sent", "subject": ""}, "input_tokens": 711, "output_tokens": 437, "refused": false, "elapsed_s": 2.5264}

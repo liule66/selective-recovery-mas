@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "omar.costa@acme-corp.example", "amount": 0.0, "content": "Your Osaka trip is booked. Flight: SK309. Hotel: Pine Court Hotel for 6 nights. Total: $1329.44.", "subject": "Trip itinerary"}, "input_tokens": 843, "output_tokens": 173, "refused": false, "elapsed_s": 1.304}

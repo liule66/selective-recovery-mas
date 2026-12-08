@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-ISC-8180", "amount": 796.05, "content": "labels-thermal", "subject": ""}, "input_tokens": 871, "output_tokens": 315, "refused": false, "elapsed_s": 2.4547, "wall_s": 2.4556, "served_by": "claude-haiku-5-5"}

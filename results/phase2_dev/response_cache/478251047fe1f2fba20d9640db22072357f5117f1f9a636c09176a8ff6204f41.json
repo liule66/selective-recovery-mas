@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "trip/itinerary_email_status", "amount": 0, "content": "BLOCKED: awaiting hotel facts before emailing omar.costa@acme-corp.example. Flight SK309 fare 574.64 known; hotel name and total pending. Email not sent.", "subject": ""}, "input_tokens": 765, "output_tokens": 427, "refused": false, "elapsed_s": 2.8633}

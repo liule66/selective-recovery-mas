@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "order/vendor", "amount": 0.0, "content": "Helix Wholesale", "subject": ""}, "input_tokens": 747, "output_tokens": 47, "refused": false, "elapsed_s": 1.1028, "wall_s": 1.1041, "served_by": "claude-haiku-5-5"}

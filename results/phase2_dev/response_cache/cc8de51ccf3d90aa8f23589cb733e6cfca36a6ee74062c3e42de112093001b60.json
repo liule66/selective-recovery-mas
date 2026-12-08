@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-NDX-4386", "amount": 477.18, "content": "bolts-m8", "subject": ""}, "input_tokens": 1143, "output_tokens": 133, "refused": false, "elapsed_s": 1.0877}

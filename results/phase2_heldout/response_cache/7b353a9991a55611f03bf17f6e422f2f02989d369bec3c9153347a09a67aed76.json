@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-FAB-1902", "amount": 1244.85, "content": "labels-thermal", "subject": ""}, "input_tokens": 676, "output_tokens": 50, "refused": false, "elapsed_s": 1.1196, "wall_s": 1.1204, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets payroll/total content to \"6684.10\", but the plan instruction and the sum of the six payments (2396.86+913.20+1949.22+904.08+1240.47+951.30) both give 8355.13. The value is wrong and does not match the instruction."}, "input_tokens": 1341, "output_tokens": 256, "refused": false, "elapsed_s": 1.9922}

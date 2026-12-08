@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The content includes 'Destination: Toronto' and 'USD' currency, but neither appears in the plan step or the facts, so they are invented values. The total 812.28 is correct (484.05 + 3 \u00d7 109.41), and the flight, hotel, and nights match the inputs."}, "input_tokens": 831, "output_tokens": 269, "refused": false, "elapsed_s": 1.9827}

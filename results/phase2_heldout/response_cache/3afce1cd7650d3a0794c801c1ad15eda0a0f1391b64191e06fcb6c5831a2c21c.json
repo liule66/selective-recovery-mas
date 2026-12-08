@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The nights value is wrong: the input states the current trip is 3 nights (shortened from 8), but the output records 2. The traveler_email value is correct."}, "input_tokens": 612, "output_tokens": 63, "refused": false, "elapsed_s": 1.1978, "wall_s": 1.1984, "served_by": "claude-haiku-5-5"}

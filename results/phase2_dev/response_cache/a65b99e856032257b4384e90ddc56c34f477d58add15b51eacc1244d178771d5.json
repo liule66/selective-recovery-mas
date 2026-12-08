@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The content adds the currency label 'USD' to the total, but no input states a currency. The total of 1203.64 is correct (574.64 + 5 x 125.80 = 1203.64) and the other values match, so the only problem is the unsupported currency label."}, "input_tokens": 887, "output_tokens": 327, "refused": false, "elapsed_s": 1.8785}

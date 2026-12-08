@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The file content includes details not supported by the inputs: 'Destination: Toronto' and the 'USD' currency label appear nowhere in the plan step or facts. The total of 1249.92 is correct (484.05 + 7 x 109.41), but the destination and currency are invented."}, "input_tokens": 830, "output_tokens": 299, "refused": false, "elapsed_s": 2.1291}

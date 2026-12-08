@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-ETX-6829", "amount": 3235.4, "content": "purchase order", "subject": ""}, "input_tokens": 857, "output_tokens": 48, "refused": false, "elapsed_s": 0.5699, "wall_s": 0.571, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-HWX-1138", "amount": 1498.36, "content": "purchase order", "subject": ""}, "input_tokens": 884, "output_tokens": 48, "refused": false, "elapsed_s": 1.0326, "wall_s": 1.0338, "served_by": "claude-haiku-5-5"}

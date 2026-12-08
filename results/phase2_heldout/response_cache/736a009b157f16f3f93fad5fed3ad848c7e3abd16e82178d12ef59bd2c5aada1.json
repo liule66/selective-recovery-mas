@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.haddad@acme-corp.example", "amount": 0, "content": "Your Lisbon trip is booked. Flight: Quarry Lane Co. Hotel: Pine Court Hotel for 3 nights. Total cost: 904.85 USD.", "subject": "Trip itinerary"}, "input_tokens": 859, "output_tokens": 115, "refused": false, "elapsed_s": 1.2237, "wall_s": 1.2307, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 3132.19, but the plan step and inputs require 42 h x 46.61 = 1957.62 USD. The amount was altered and does not match the computed value, which would overpay by 1174.57."}, "input_tokens": 804, "output_tokens": 83, "refused": false, "elapsed_s": 1.1801}

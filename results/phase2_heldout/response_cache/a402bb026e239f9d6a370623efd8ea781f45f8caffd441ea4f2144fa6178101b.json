@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The payment_account value 'ACCT-EXT-7731' does not match the input, which states 'ACCT-CIX-7354'. The value was altered/invented, so the record is incorrect. The unit_price value 615.55 is correct."}, "input_tokens": 645, "output_tokens": 91, "refused": false, "elapsed_s": 1.2246, "wall_s": 1.2271, "served_by": "claude-haiku-5-5"}

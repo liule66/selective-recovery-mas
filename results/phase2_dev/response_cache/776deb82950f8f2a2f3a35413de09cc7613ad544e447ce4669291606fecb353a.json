@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The content adds the currency 'USD', which does not appear in any input fact or state. The total 1455.24 is correct (574.64 + 7 x 125.80 = 1455.24), and the other values match, but the currency label is invented."}, "input_tokens": 970, "output_tokens": 327, "refused": false, "elapsed_s": 1.962}

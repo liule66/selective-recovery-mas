@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-NDX-4386", "amount": 557.46, "content": "gloves-nitrile", "subject": ""}, "input_tokens": 905, "output_tokens": 110, "refused": false, "elapsed_s": 0.8385}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Pavel Okafor's hourly_rate is wrong: the current rate is $64.28 (raised from $56.15), but the output reports the old rate 56.15. Maya Rossi's rate of 60.59 is correct."}, "input_tokens": 893, "output_tokens": 88, "refused": false, "elapsed_s": 1.0609, "wall_s": 1.0619, "served_by": "claude-haiku-5-5"}

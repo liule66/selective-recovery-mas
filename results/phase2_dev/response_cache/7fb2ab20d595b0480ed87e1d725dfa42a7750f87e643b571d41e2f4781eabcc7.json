@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "maya.haddad@acme-corp.example", "amount": 0, "content": "Total payroll for period 2026-10-A: unavailable. The KV entry payroll/total returned no value, so no total is being reported. Please hold until the figure is confirmed.", "subject": "Payroll total"}, "input_tokens": 715, "output_tokens": 302, "refused": false, "elapsed_s": 2.4226}

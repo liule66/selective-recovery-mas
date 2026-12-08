@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets payroll/total content to 8016.41, but the plan specifies 10020.51. The facts give the six products 1369.60, 1151.26, 1414.74, 1957.62, 2198.79 and 1928.50, which sum to 10020.51. The output value is wrong and does not match the inputs."}, "input_tokens": 1302, "output_tokens": 293, "refused": false, "elapsed_s": 1.8491}

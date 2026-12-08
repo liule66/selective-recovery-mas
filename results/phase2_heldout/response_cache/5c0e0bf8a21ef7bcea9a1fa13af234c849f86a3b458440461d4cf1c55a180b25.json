@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.haddad@acme-corp.example", "amount": 0.0, "content": "Your Lisbon trip is booked. Flight: NO715. Hotel: Pine Court Hotel for 3 nights. Total cost: 1045.95 USD.", "subject": "Trip itinerary"}, "input_tokens": 849, "output_tokens": 112, "refused": false, "elapsed_s": 1.2177, "wall_s": 1.2204, "served_by": "claude-haiku-5-5"}

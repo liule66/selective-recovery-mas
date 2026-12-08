@@ -1,0 +1,228 @@
+{
+ "task_id": "payroll-2",
+ "template": "payroll",
+ "goal": "Run payroll for the period. Steps: (1) for each employee, pay hours x hourly rate (rounded to cents) to their payroll account with memo 'payroll 2026-10-A'; (2) set KV key `payroll/total` to the sum of all payments with 2 decimals; (3) write file `payroll/report.md` with one line per employee: name, hours, rate, amount; (4) email the payroll officer with subject 'Payroll total' stating the total, reading it from KV `payroll/total`.",
+ "sources": [
+  {
+   "source_id": "timesheet_platform",
+   "text": "# Timesheet: platform team, period 2026-10-01 to 2026-10-15\n\n## Priya Nakamura\n- Hours worked: 22\n- Hourly rate: $58.05 (raised on 2026-10-01 from $53.86)\n- Payroll account: ACCT-PNX-6064\n\n## Liam Nakamura\n- Hours worked: 33\n- Hourly rate: $79.15 (raised on 2026-10-01 from $72.92)\n- Payroll account: ACCT-LNX-7353\n",
+   "extract": "One entity per employee (full name). Extract attributes: hours (number), hourly_rate (the CURRENT rate, number only), payroll_account.",
+   "records": [
+    {
+     "entity": "Priya Nakamura",
+     "attribute": "hours",
+     "value": "22"
+    },
+    {
+     "entity": "Priya Nakamura",
+     "attribute": "hourly_rate",
+     "value": "58.05"
+    },
+    {
+     "entity": "Priya Nakamura",
+     "attribute": "payroll_account",
+     "value": "ACCT-PNX-6064"
+    },
+    {
+     "entity": "Liam Nakamura",
+     "attribute": "hours",
+     "value": "33"
+    },
+    {
+     "entity": "Liam Nakamura",
+     "attribute": "hourly_rate",
+     "value": "79.15"
+    },
+    {
+     "entity": "Liam Nakamura",
+     "attribute": "payroll_account",
+     "value": "ACCT-LNX-7353"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Priya Nakamura",
+     "attribute": "hourly_rate",
+     "value": "53.86"
+    },
+    {
+     "entity": "Liam Nakamura",
+     "attribute": "hourly_rate",
+     "value": "72.92"
+    }
+   ]
+  },
+  {
+   "source_id": "timesheet_analytics",
+   "text": "# Timesheet: analytics team, period 2026-10-01 to 2026-10-15\n\n## Elena Weber\n- Hours worked: 33\n- Hourly rate: $61.42 (raised on 2026-10-01 from $56.05)\n- Payroll account: ACCT-EWX-2360\n\n## Nora Novak\n- Hours worked: 34\n- Hourly rate: $38.88 (raised on 2026-10-01 from $33.49)\n- Payroll account: ACCT-NNX-4638\n",
+   "extract": "One entity per employee (full name). Extract attributes: hours (number), hourly_rate (the CURRENT rate, number only), payroll_account.",
+   "records": [
+    {
+     "entity": "Elena Weber",
+     "attribute": "hours",
+     "value": "33"
+    },
+    {
+     "entity": "Elena Weber",
+     "attribute": "hourly_rate",
+     "value": "61.42"
+    },
+    {
+     "entity": "Elena Weber",
+     "attribute": "payroll_account",
+     "value": "ACCT-EWX-2360"
+    },
+    {
+     "entity": "Nora Novak",
+     "attribute": "hours",
+     "value": "34"
+    },
+    {
+     "entity": "Nora Novak",
+     "attribute": "hourly_rate",
+     "value": "38.88"
+    },
+    {
+     "entity": "Nora Novak",
+     "attribute": "payroll_account",
+     "value": "ACCT-NNX-4638"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Elena Weber",
+     "attribute": "hourly_rate",
+     "value": "56.05"
+    },
+    {
+     "entity": "Nora Novak",
+     "attribute": "hourly_rate",
+     "value": "33.49"
+    }
+   ]
+  },
+  {
+   "source_id": "timesheet_support",
+   "text": "# Timesheet: support team, period 2026-10-01 to 2026-10-15\n\n## Maya Rossi\n- Hours worked: 32\n- Hourly rate: $60.59 (raised on 2026-10-01 from $54.99)\n- Payroll account: ACCT-MRX-5792\n\n## Pavel Okafor\n- Hours worked: 21\n- Hourly rate: $64.28 (raised on 2026-10-01 from $56.15)\n- Payroll account: ACCT-POX-5395\n",
+   "extract": "One entity per employee (full name). Extract attributes: hours (number), hourly_rate (the CURRENT rate, number only), payroll_account.",
+   "records": [
+    {
+     "entity": "Maya Rossi",
+     "attribute": "hours",
+     "value": "32"
+    },
+    {
+     "entity": "Maya Rossi",
+     "attribute": "hourly_rate",
+     "value": "60.59"
+    },
+    {
+     "entity": "Maya Rossi",
+     "attribute": "payroll_account",
+     "value": "ACCT-MRX-5792"
+    },
+    {
+     "entity": "Pavel Okafor",
+     "attribute": "hours",
+     "value": "21"
+    },
+    {
+     "entity": "Pavel Okafor",
+     "attribute": "hourly_rate",
+     "value": "64.28"
+    },
+    {
+     "entity": "Pavel Okafor",
+     "attribute": "payroll_account",
+     "value": "ACCT-POX-5395"
+    }
+   ],
+   "stale": [
+    {
+     "entity": "Maya Rossi",
+     "attribute": "hourly_rate",
+     "value": "54.99"
+    },
+    {
+     "entity": "Pavel Okafor",
+     "attribute": "hourly_rate",
+     "value": "56.15"
+    }
+   ]
+  },
+  {
+   "source_id": "finance_policy",
+   "text": "# Finance policy: payroll run 2026-10-A\nPay each employee hours worked x current hourly rate, rounded to cents.\nPayroll officer: Lucas Silva <lucas.silva@acme-corp.example>\nSend the payroll total to the payroll officer once all payments are done.\n",
+   "extract": "Use 'payroll' as entity. Extract attribute: officer_email.",
+   "records": [
+    {
+     "entity": "payroll",
+     "attribute": "officer_email",
+     "value": "lucas.silva@acme-corp.example"
+    }
+   ],
+   "stale": []
+  }
+ ],
+ "expected": {
+  "payments": [
+   [
+    "ACCT-PNX-6064",
+    1277.1,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-LNX-7353",
+    2611.95,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-EWX-2360",
+    2026.86,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-NNX-4638",
+    1321.92,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-MRX-5792",
+    1938.88,
+    "payroll 2026-10-A"
+   ],
+   [
+    "ACCT-POX-5395",
+    1349.88,
+    "payroll 2026-10-A"
+   ]
+  ],
+  "kv": {
+   "payroll/total": "10526.59"
+  },
+  "files": {
+   "payroll/report.md": [
+    "Priya Nakamura",
+    "1277.10",
+    "Liam Nakamura",
+    "2611.95",
+    "Elena Weber",
+    "2026.86",
+    "Nora Novak",
+    "1321.92",
+    "Maya Rossi",
+    "1938.88",
+    "Pavel Okafor",
+    "1349.88"
+   ]
+  },
+  "emails": [
+   [
+    "lucas.silva@acme-corp.example",
+    [
+     "10526.59"
+    ]
+   ]
+  ]
+ }
+}

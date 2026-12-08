@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets order/total content to 4044.25, but the plan step and facts require 3235.40 (10 x 323.54). The value is incorrect and does not match the inputs."}, "input_tokens": 651, "output_tokens": 70, "refused": false, "elapsed_s": 0.7962, "wall_s": 0.7996, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-PCH-5042", "amount": 575.61, "content": "hotel booking", "subject": ""}, "input_tokens": 906, "output_tokens": 48, "refused": false, "elapsed_s": 1.1197, "wall_s": 1.1204, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "orders/summary.md", "amount": 0.0, "content": "# Order Summary Vendor: Fulcrum Systems Unit price: 604.35 USD Quantity: 4 Total: 2417.40 USD", "subject": ""}, "input_tokens": 782, "output_tokens": 91, "refused": false, "elapsed_s": 1.2011, "wall_s": 1.2025, "served_by": "claude-haiku-5-5"}

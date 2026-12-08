@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "pavel.weber@acme-corp.example", "amount": 0, "content": "The network switch order has been placed with Apex Components. Total amount: 2271.01 USD.", "subject": "Order confirmation"}, "input_tokens": 775, "output_tokens": 82, "refused": false, "elapsed_s": 0.7752}

@@ -48,9 +48,10 @@ def full_restart(task: Task, llm: LLM, faulty: RunResult, clean: RunResult,
 
 def always_verify(task: Task, llm: LLM, fault: FaultSpec | None,
                   use_cache: bool = True, trace_path: Path | None = None,
-                  repair: str = "retry") -> dict[str, Any]:
-    """Audit every unit's output; `repair` is run_workflow's verify_repair."""
-    run = run_workflow(task, llm, fault, verify=True, use_cache=use_cache, verify_repair=repair)
+                  repair: str = "retry", retry_salt: str | None = None) -> dict[str, Any]:
+    """Audit every unit's output; `repair` and `retry_salt` are run_workflow's."""
+    run = run_workflow(task, llm, fault, verify=True, use_cache=use_cache, verify_repair=repair,
+                       retry_salt=retry_salt)
     if trace_path is not None:
         run.dump(trace_path)
     injected_units = [n for n, node in run.trace.nodes.items() if node.verify and node.verify["faulty"]]

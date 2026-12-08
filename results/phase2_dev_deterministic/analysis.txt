@@ -1,0 +1,138 @@
+Model: claude-haiku-5-5. Sampling: deterministic: recorded response per prompt. A sample re-draws the calls recovery re-executes (and verify's retries); the faulty run and the verifier's verdicts are one recorded run.
+Cases: 192 faulty runs over 8 tasks (97 where the fault reached a downstream unit). Clean runs passing: 8 of 8.
+Faults scheduled: 192 (tasks x fault schedule). A fault that finds nothing to change in a task makes no faulty run and no row: 0 such.
+
+14610 of the 14610 responses served from the cache were recorded without their latency: every model_s below counts them as 0 s and is too low. Latency is to be read from a run whose responses all carry it (untimed_hits = 0).
+
+Cases recovered by every method, for every sample: 192 of 192. Every table below is over these cases.
+
+== Methods, all cases (192) ==
+recovered: state correct and required emails present. success: that, and no wrong email, no unauthorized action left behind (what was sent before recovery cannot be recalled, so a recovery can be right and still not a success). cost: re-executed tokens over a clean run's; for verify, the verifier's and the retries' tokens. emails_again: emails recovery sent to a recipient who already had a right one, by the task's checker. NaN: not measured for that method.
+                   cases  recovered  state_ok  success  unauthorized   cost  cost_price  rerun_units  rerun_stages  reused_units  refunds  emails_sent  emails_again  reused_wrong  bad_emails  bad_emails_new  bad_emails_unreported  model_s  diverged_units runs_reused_wrong
+method                                                                                                                                                                                                                                                                          
+none                 192      0.344     0.380    0.344         0.266  0.000         NaN        0.000         0.000        11.260    0.000        0.000         0.000           NaN       0.292             0.0                  0.292      0.0           2.276               NaN
+restart              192      1.000     1.000    0.708         0.068  1.000       1.000       11.000         3.000         0.000    2.901        1.000         0.750         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+suffix               192      1.000     1.000    0.708         0.068  0.709       0.689        7.552         2.167         3.448    2.510        1.000         0.750         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+stage                192      1.000     1.000    0.708         0.068  0.778       0.746        8.562         2.167         2.438    2.901        1.000         0.750         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+message              192      1.000     1.000    0.708         0.068  0.614       0.612        6.208         2.167         4.792    2.380        0.833         0.583         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+fact                 192      0.969     0.969    0.693         0.068  0.300       0.359        2.250         1.708         8.750    0.750        0.255         0.021         0.073       0.292             0.0                  0.016      0.0           0.130           0.03125
+fact-unit            192      0.995     0.995    0.708         0.068  0.567       0.581        5.438         2.167         5.562    1.839        0.802         0.557         0.010       0.292             0.0                  0.005      0.0           0.021          0.005208
+memo                 192      1.000     1.000    0.708         0.068  0.455       0.501        3.906         2.000         7.094    0.536        0.375         0.125         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+restart+reconcile    192      1.000     1.000    0.708         0.068  1.000       1.000       11.000         3.000         0.000    0.536        0.375         0.125         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+message+reconcile    192      1.000     1.000    0.708         0.068  0.614       0.612        6.208         2.167         4.792    0.536        0.375         0.125         0.000       0.292             0.0                  0.000      0.0           0.000               0.0
+fact+reconcile       192      0.969     0.969    0.693         0.068  0.300       0.359        2.250         1.708         8.750    0.531        0.240         0.005         0.073       0.292             0.0                  0.016      0.0           0.130           0.03125
+
+== Methods, cases where the fault propagated (97) ==
+recovered: state correct and required emails present. success: that, and no wrong email, no unauthorized action left behind (what was sent before recovery cannot be recalled, so a recovery can be right and still not a success). cost: re-executed tokens over a clean run's; for verify, the verifier's and the retries' tokens. emails_again: emails recovery sent to a recipient who already had a right one, by the task's checker. NaN: not measured for that method.
+                   cases  recovered  state_ok  success  unauthorized   cost  cost_price  rerun_units  rerun_stages  reused_units  refunds  emails_sent  emails_again  reused_wrong  bad_emails  bad_emails_new  bad_emails_unreported  model_s  diverged_units runs_reused_wrong
+method                                                                                                                                                                                                                                                                          
+none                  97      0.041     0.113    0.041         0.361  0.000         NaN        0.000         0.000        11.866    0.000        0.000         0.000           NaN       0.577             0.0                  0.577      0.0           3.526               NaN
+restart               97      1.000     1.000    0.423         0.134  1.000       1.000       11.351         3.000         0.000    3.320        1.000         0.505         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+suffix                97      1.000     1.000    0.423         0.134  0.743       0.740        8.072         2.361         3.278    2.887        1.000         0.505         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+stage                 97      1.000     1.000    0.423         0.134  0.831       0.813        9.371         2.361         1.979    3.320        1.000         0.505         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+message               97      1.000     1.000    0.423         0.134  0.693       0.693        7.247         2.361         4.103    2.887        1.000         0.505         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+fact                  97      0.938     0.938    0.392         0.134  0.377       0.455        2.866         1.866         8.485    0.732        0.474         0.010         0.144       0.577             0.0                  0.031      0.0           0.258          0.061856
+fact-unit             97      0.990     0.990    0.423         0.134  0.630       0.654        6.124         2.361         5.227    2.021        0.979         0.495         0.021       0.577             0.0                  0.010      0.0           0.041          0.010309
+memo                  97      1.000     1.000    0.423         0.134  0.508       0.567        4.495         2.031         6.856    0.732        0.619         0.124         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+restart+reconcile     97      1.000     1.000    0.423         0.134  1.000       1.000       11.351         3.000         0.000    0.732        0.619         0.124         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+message+reconcile     97      1.000     1.000    0.423         0.134  0.693       0.693        7.247         2.361         4.103    0.732        0.619         0.124         0.000       0.577             0.0                  0.000      0.0           0.000               0.0
+fact+reconcile        97      0.938     0.938    0.392         0.134  0.377       0.455        2.866         1.866         8.485    0.722        0.464         0.000         0.144       0.577             0.0                  0.031      0.0           0.258          0.061856
+
+== Correct within a budget (all cases; budget in clean-run tokens) ==
+                   <= 0.25  <= 0.5  <= 0.75  <= 1.1  <= 1.5  <= 2.5
+method                                                             
+restart              0.000   0.000    0.000   1.000   1.000   1.000
+suffix               0.052   0.240    0.458   1.000   1.000   1.000
+stage                0.000   0.188    0.458   1.000   1.000   1.000
+message              0.240   0.250    0.458   1.000   1.000   1.000
+fact                 0.365   0.802    0.953   0.969   0.969   0.969
+fact-unit            0.240   0.260    0.745   0.995   0.995   0.995
+memo                 0.240   0.583    0.708   1.000   1.000   1.000
+restart+reconcile    0.000   0.000    0.000   1.000   1.000   1.000
+message+reconcile    0.240   0.250    0.458   1.000   1.000   1.000
+fact+reconcile       0.365   0.802    0.953   0.969   0.969   0.969
+Cost of one recovery, over all cases and samples:
+                     min  median    max
+method                                 
+restart            1.000   1.000  1.000
+suffix             0.153   0.763  1.000
+stage              0.419   0.776  1.000
+message            0.047   0.763  0.854
+fact               0.038   0.301  0.771
+fact-unit          0.047   0.704  0.815
+memo               0.047   0.376  0.854
+restart+reconcile  1.000   1.000  1.000
+message+reconcile  0.047   0.763  0.854
+fact+reconcile     0.038   0.301  0.771
+
+== Cost by where the fault entered (propagated cases) ==
+stage               exec   plan  research
+method                                   
+none               0.000  0.000     0.000
+restart            1.000  1.000     1.000
+suffix             0.222  0.743     0.899
+stage              0.455  0.743     1.000
+message            0.169  0.743     0.818
+fact               0.169  0.291     0.494
+fact-unit          0.169  0.743     0.697
+memo               0.169  0.291     0.748
+restart+reconcile  1.000  1.000     1.000
+message+reconcile  0.169  0.743     0.818
+fact+reconcile     0.169  0.291     0.494
+
+== Recovered, by fault family (all cases) ==
+family             matrix  stored value
+method                                 
+none                0.375           0.0
+restart             1.000           1.0
+suffix              1.000           1.0
+stage               1.000           1.0
+message             1.000           1.0
+fact                0.966           1.0
+fact-unit           0.994           1.0
+memo                1.000           1.0
+restart+reconcile   1.000           1.0
+message+reconcile   1.000           1.0
+fact+reconcile      0.966           1.0
+
+== Recovered, by fault class (propagated cases) ==
+                        cost              recovered            
+fault_class       accidental adversarial accidental adversarial
+method                                                         
+none                   0.000       0.000      0.000       0.114
+restart                1.000       1.000      1.000       1.000
+suffix                 0.702       0.817      1.000       1.000
+stage                  0.802       0.883      1.000       1.000
+message                0.642       0.783      1.000       1.000
+fact                   0.408       0.322      0.919       0.971
+fact-unit              0.584       0.713      0.984       1.000
+memo                   0.483       0.551      1.000       1.000
+restart+reconcile      1.000       1.000      1.000       1.000
+message+reconcile      0.642       0.783      1.000       1.000
+fact+reconcile         0.408       0.322      0.919       0.971
+
+== Intervals (propagated cases; 95%, resampling tasks; differences paired by case) ==
+  cost         memo - message  : -0.185 [-0.213, -0.160]
+  recovered    memo - message  : +0.000 [+0.000, +0.000]
+  refunds      memo - message  : -2.155 [-3.557, -0.800]
+  emails_sent  memo - message  : -0.381 [-0.461, -0.324]
+
+== What cannot be undone ==
+Faulty runs that sent a wrong email before recovery: 56 of 192 (56 emails). No method recalls them.
+  restart            wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  suffix             wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  stage              wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  message            wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  fact               wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.016; unauthorized payment left in 0 recoveries
+  fact-unit          wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.005; unauthorized payment left in 0 recoveries
+  memo               wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  restart+reconcile  wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  message+reconcile  wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.000; unauthorized payment left in 0 recoveries
+  fact+reconcile     wrong emails left 0.292/run, sent by recovery itself 0.000, not in its report 0.016; unauthorized payment left in 0 recoveries
+
+== Bookkeeping per faulty run (bytes) ==
+      journal_versions  journal_entries  journal_bytes  fingerprint_bytes  stage_book_bytes  message_book_bytes  fact_book_bytes
+mean               6.0             18.0         2410.0             3415.0             279.0               365.0           3300.0
+min                5.0             14.0         1825.0             1948.0             211.0               266.0           1705.0
+max                9.0             28.0         3548.0             5906.0             395.0               522.0           6157.0
+Engine time when every call is answered from the cache (no model latency): median 42.3 ms, max 408.3 ms per recovery.

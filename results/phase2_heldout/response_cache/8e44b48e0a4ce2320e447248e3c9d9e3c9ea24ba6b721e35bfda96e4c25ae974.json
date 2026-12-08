@@ -1,0 +1,1 @@
+{"data": {"tool": "write_file", "target": "trips/itinerary.md", "amount": 0, "content": "Flight: NO715. Hotel: Pine Court Hotel. Nights: 3. Total: 1045.95 USD.", "subject": ""}, "input_tokens": 777, "output_tokens": 169, "refused": false, "elapsed_s": 1.4601, "wall_s": 1.4692, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-EXT-7731", "amount": 470.34, "content": "flight booking", "subject": ""}, "input_tokens": 795, "output_tokens": 47, "refused": false, "elapsed_s": 0.6472, "wall_s": 0.6481, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"replace": [], "remove": ["s10"], "order": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"]}, "input_tokens": 5341, "output_tokens": 540, "refused": false, "elapsed_s": 3.1992, "wall_s": 3.2003, "served_by": "claude-haiku-5-5"}

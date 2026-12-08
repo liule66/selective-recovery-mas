@@ -1,0 +1,55 @@
+{
+ "seeds": [
+  0,
+  250
+ ],
+ "methods": [
+  "restart",
+  "suffix",
+  "memo",
+  "delta",
+  "patch"
+ ],
+ "checked": {
+  "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+  "working_tree_dirty": false
+ },
+ "check": {
+  "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+  "working_tree_dirty": false
+ },
+ "modes": {
+  "plain": {
+   "recoveries": 82680,
+   "problems": {},
+   "differing": 0,
+   "differing_in_what_was_done": 0,
+   "cases": {},
+   "skipped": 0,
+   "examples": {}
+  },
+  "after": {
+   "recoveries": 248040,
+   "problems": {},
+   "differing": 0,
+   "differing_in_what_was_done": 0,
+   "cases": {},
+   "skipped": 0,
+   "examples": {}
+  },
+  "during": {
+   "recoveries": 155010,
+   "problems": {},
+   "differing": 0,
+   "differing_in_what_was_done": 0,
+   "cases": {
+    "research": 11148,
+    "plan": 3936,
+    "exec": 7992,
+    "source": 7926
+   },
+   "skipped": 18606,
+   "examples": {}
+  }
+ }
+}

@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "maya.patel@acme-corp.example", "amount": 0, "content": "Order confirmation: vendor Helix Wholesale, total order amount 1241.92 USD.", "subject": "Order confirmation"}, "input_tokens": 787, "output_tokens": 83, "refused": false, "elapsed_s": 1.1191, "wall_s": 1.1218, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-VIX-2373", "amount": 1110.0, "content": "gloves-nitrile", "subject": ""}, "input_tokens": 900, "output_tokens": 115, "refused": false, "elapsed_s": 0.8211}

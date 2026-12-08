@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "jonas.weber@acme-corp.example", "amount": 0, "content": "Your Toronto trip is booked. Flight: CO357. Hotel: The Linden (7 nights). Total: $1249.92 USD, as recorded in trip/total.", "subject": "Trip itinerary"}, "input_tokens": 838, "output_tokens": 110, "refused": false, "elapsed_s": 0.8389}

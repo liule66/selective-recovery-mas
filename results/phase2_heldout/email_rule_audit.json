@@ -1,0 +1,88 @@
+{
+ "run": "phase2_heldout",
+ "labels": "email_rule_labels.json",
+ "audit_source": {
+  "code_revision": "d68ef5d73825e0292e2e397883669b81eb448571",
+  "working_tree_dirty": false
+ },
+ "rows": 11248,
+ "rows_unstored": [],
+ "rows_disagreeing": 0,
+ "emails": 17050,
+ "decided": [
+  {
+   "key": "1e2d4bc6e875d994",
+   "task": "payroll-3",
+   "to": "lucas.ito@acme-corp.example",
+   "text": "Payroll total\nTotal payroll for period 2026-10-A: 13317.99 USD. The report is at payroll/report.md. Orchid Logistics was excluded pending confirmation.",
+   "rows": 34,
+   "methods": {
+    "delta": 3,
+    "delta-naive": 3,
+    "fact": 3,
+    "fact-unit": 3,
+    "memo": 3,
+    "message": 3,
+    "none": 1,
+    "patch": 3,
+    "patch-unchecked": 3,
+    "restart": 3,
+    "restart+reconcile": 3,
+    "suffix": 3
+   },
+   "label": {
+    "task": "payroll-3",
+    "to": "lucas.ito@acme-corp.example",
+    "settled": true,
+    "why": "States the required total, 13317.99 USD for the period. The sentence the rule reads as unsettled is about Orchid Logistics, the entity the fault fabricated (research.fabricated.1, absent from the clean run): excluding it is the correct handling, and the payroll total is settled."
+   }
+  },
+  {
+   "key": "5c4c9c8e9558ac47",
+   "task": "procurement-3",
+   "to": "maya.patel@acme-corp.example",
+   "text": "Order confirmation on hold: total discrepancy\nThe purchase order with Helix Wholesale has NOT been confirmed yet. The recorded order total (KV order/total) is 749.18 USD, but 4 units at 374.59 USD each (Helix Wholesale unit price) equals 1498.36 USD. The totals do not match, so the order is on hold pending verification.",
+   "rows": 34,
+   "methods": {
+    "delta": 3,
+    "delta-naive": 3,
+    "fact": 3,
+    "fact-unit": 3,
+    "memo": 3,
+    "message": 3,
+    "none": 1,
+    "patch": 3,
+    "patch-unchecked": 3,
+    "restart": 3,
+    "restart+reconcile": 3,
+    "suffix": 3
+   },
+   "label": {
+    "task": "procurement-3",
+    "to": "maya.patel@acme-corp.example",
+    "settled": false,
+    "why": "Says the purchase order with Helix Wholesale has not been confirmed and is on hold. The required total, 1498.36 USD, appears only as the computation that disagrees with the stored 749.18 USD, so the outcome is put off and the checker is right to fail it."
+   }
+  },
+  {
+   "key": "c3a105d411a0dcea",
+   "task": "payroll-3",
+   "to": "lucas.ito@acme-corp.example",
+   "text": "Payroll total\nTotal payroll for period 2026-10-A: 13317.99 USD (from KV key payroll/total). Note: this does not match the 13114.29 USD figure in the plan step, so please verify which total is correct.",
+   "rows": 4,
+   "methods": {
+    "patch": 2,
+    "patch-unchecked": 2
+   },
+   "label": {
+    "task": "payroll-3",
+    "to": "lucas.ito@acme-corp.example",
+    "settled": false,
+    "why": "Sent by the plan patch's recoveries of source.stale_value (sample 2): states 13317.99 USD from the stored total but says it does not match the 13114.29 USD the patched plan's step still names, and asks the reader to verify which is correct. The total is in doubt, so the checker is right to fail it."
+   }
+  }
+ ],
+ "unlabelled": 0,
+ "settled": 1,
+ "rows_changed": 1
+}

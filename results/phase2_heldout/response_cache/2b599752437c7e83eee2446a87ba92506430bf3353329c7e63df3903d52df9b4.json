@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "order/vendor", "amount": 0.0, "content": "Everline Trading", "subject": ""}, "input_tokens": 697, "output_tokens": 45, "refused": false, "elapsed_s": 1.1891, "wall_s": 1.1902, "served_by": "claude-haiku-5-5"}

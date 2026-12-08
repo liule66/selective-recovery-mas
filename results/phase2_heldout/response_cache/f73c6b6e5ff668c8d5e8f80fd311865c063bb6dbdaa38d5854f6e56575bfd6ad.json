@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-VIX-1166", "amount": 1244.85, "content": "labels-thermal", "subject": ""}, "input_tokens": 1073, "output_tokens": 158, "refused": false, "elapsed_s": 1.5408, "wall_s": 1.5415, "served_by": "claude-haiku-5-5"}

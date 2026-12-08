@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-TLX-5470", "amount": 218.82, "content": "hotel booking", "subject": ""}, "input_tokens": 867, "output_tokens": 48, "refused": false, "elapsed_s": 0.7797}

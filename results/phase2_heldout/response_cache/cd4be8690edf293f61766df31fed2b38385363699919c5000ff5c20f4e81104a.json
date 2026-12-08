@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.silva@acme-corp.example", "amount": 0.0, "content": "The total payroll for the period 2026-10-A is 10526.59 USD.", "subject": "Payroll total"}, "input_tokens": 729, "output_tokens": 78, "refused": false, "elapsed_s": 1.3942, "wall_s": 1.3951, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The total of 1045.95 matches kv:trip/total and equals 470.34 + 3 x 191.87, but the content appends 'USD', a currency that does not appear in any input. That is an invented detail in the file."}, "input_tokens": 872, "output_tokens": 296, "refused": false, "elapsed_s": 2.3527, "wall_s": 2.3535, "served_by": "claude-haiku-5-5"}

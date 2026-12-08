@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The payment amount is wrong: the output sends 603.84, but the plan and facts require 125.80 x 6 nights = 754.80 (the plan's amount field is 754.8). 603.84 does not match any input value (it equals 125.80 x 4.8 nights, not 6)."}, "input_tokens": 915, "output_tokens": 107, "refused": false, "elapsed_s": 0.8681}

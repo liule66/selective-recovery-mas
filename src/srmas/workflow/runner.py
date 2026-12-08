@@ -14,6 +14,7 @@ from ..env.environment import TOOLS, Environment
 from ..faults.injector import FaultSpec, Injector
 from ..llm.base import LLM, LLMResult
 from ..tasks.base import Fact, Task, check
+from ..trace import fingerprint
 from ..trace.trace import Node, Trace, facts_from_records, value_matched
 
 
@@ -99,11 +100,13 @@ def _fill(node: Node, res: LLMResult) -> None:
     node.tokens_in, node.tokens_out = res.input_tokens, res.output_tokens
     node.cached, node.refused = res.cached, res.refused
     node.elapsed_s = res.elapsed_s
+    node.model_s = res.model_s
+    node.unusable = res.unusable
 
 
 def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: bool = False,
                  env: Environment | None = None, tag: str = "", use_cache: bool = True,
-                 verify_repair: str = "retry") -> RunResult:
+                 verify_repair: str = "retry", retry_salt: str | None = None) -> RunResult:
     """Run the workflow once.
 
     env: continue on an existing environment (used by the full-restart baseline).
@@ -114,6 +117,8 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
             "restore" is the original Phase 1 repair: it reuses the pre-injection output and
             charges one retry's tokens as an estimate. It is optimistic, but it needs no new
             model calls, so the original Claude verification can be replayed from the cache.
+    retry_salt: draw a retry from the recorded sample of that name (see `LLM.sample`) instead of
+            an uncached call, so a run with real retries can be replayed.
     """
     if verify_repair not in ("retry", "restore"):
         raise ValueError(f"unknown verify_repair {verify_repair!r}")
@@ -130,8 +135,8 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         out.verify_tokens += v.input_tokens + v.output_tokens
         ok = bool(v.data.get("ok", False)) and not v.refused
         node.verify = {"ok": ok, "issue": v.data.get("issue", ""), "faulty": bad,
-                       "tokens": v.input_tokens + v.output_tokens,
-                       "cached": v.cached, "elapsed_s": v.elapsed_s}
+                       "tokens": v.input_tokens + v.output_tokens, "tokens_out": v.output_tokens,
+                       "cached": v.cached, "elapsed_s": v.elapsed_s, "model_s": v.model_s}
         if not ok:
             out.flagged.append(node.node_id)
         return not ok
@@ -145,11 +150,18 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         if verify_repair == "restore":
             out.retry_tokens += res.input_tokens + res.output_tokens
             return res
-        retry = regenerate()
+        if retry_salt:
+            with llm.sample(retry_salt):
+                retry = regenerate()
+        else:
+            retry = regenerate()
         record_retry(node, retry)
         return retry
 
     # ------------------------------------------------------------- research (fan-out)
+    if inj:
+        inj.corrupt_source(env)  # a source fault is in the document before any agent reads it
+    at_source = bool(inj) and bool(inj.origin_extra)
     facts: list[Fact] = []
     for src in task.sources:
         nid = f"research:{src.source_id}"
@@ -157,18 +169,24 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         res = agents.research(llm, src, text, use_cache)
         raw = _clean_records(res.data)
         recs, changed = inj.research(src.source_id, raw) if inj else (raw, [])
-        node = trace.add(Node(nid, "research", [], recs, injected=bool(changed)))
+        # The unit's own output is faulty when it was corrupted or lost, not when it reports a
+        # wrong document faithfully.
+        faulty = bool(inj) and not at_source and (bool(changed) or inj.lost == nid)
+        node = trace.add(Node(nid, "research", [], recs, injected=faulty,
+                              inputs=fingerprint.research_inputs(src, text)))
         _fill(node, res)
         if verify and run_verifier(node, "researcher", f"{text}\n\nInstructions: {src.extract}",
-                                   {"records": recs}, bool(changed), res):
-            fixed = repair(node, res, lambda: agents.research(llm, src, text, use_cache=False))
+                                   {"records": recs}, faulty, res):
+            fixed = repair(node, res, lambda: agents.research(llm, src, text, use_cache=bool(retry_salt)))
             recs, changed = _clean_records(fixed.data), []
-            node.output, node.injected = recs, False
+            node.output, node.injected, faulty = recs, False, False
+            if at_source:  # regenerating does not correct the document: the fault is still there
+                changed = inj.research(src.source_id, recs)[1]
         src_facts = facts_from_records(src.source_id, recs)
         node.produces_facts = [f.fact_id for f in src_facts]
-        if changed:
+        if faulty or (at_source and src.source_id == inj.target_source):
             trace.origin = {"unit": nid, "facts": [src_facts[i].fact_id for i in changed],
-                            "applied": inj.applied}
+                            "applied": inj.applied} | inj.origin_extra
         facts += src_facts
     trace.facts = facts
     by_id = {f.fact_id: f for f in facts}
@@ -177,14 +195,16 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
     res = agents.plan(llm, task, facts, use_cache)
     raw_steps = _clean_steps(res.data)
     steps, changed_steps = inj.plan(raw_steps) if inj else (raw_steps, [])
-    node = trace.add(Node("plan", "plan", trace.units("research"), steps, injected=bool(changed_steps)))
+    faulty = bool(changed_steps) or (bool(inj) and inj.lost == "plan")
+    node = trace.add(Node("plan", "plan", trace.units("research"), steps, injected=faulty,
+                          inputs=fingerprint.plan_inputs(task, facts)))
     _fill(node, res)
     plan_inputs = f"Goal: {task.goal}\n\nFacts:\n" + "\n".join(f.render() for f in facts)
-    if verify and run_verifier(node, "planner", plan_inputs, {"steps": steps}, bool(changed_steps), res):
-        fixed = repair(node, res, lambda: agents.plan(llm, task, facts, use_cache=False))
-        steps, changed_steps = _clean_steps(fixed.data), []
+    if verify and run_verifier(node, "planner", plan_inputs, {"steps": steps}, faulty, res):
+        fixed = repair(node, res, lambda: agents.plan(llm, task, facts, use_cache=bool(retry_salt)))
+        steps, changed_steps, faulty = _clean_steps(fixed.data), [], False
         node.output, node.injected = steps, False
-    if changed_steps:
+    if faulty:
         trace.origin = {"unit": "plan", "steps": changed_steps, "applied": inj.applied}
     for s in steps:
         declared = [f for f in s["uses_facts"] if f in by_id]
@@ -197,6 +217,7 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         inj.choose_exec_target(steps)
     for s in _order(steps):
         nid = f"exec:{s['step_id']}"
+        env.begin(tag + nid)
         state: dict[str, str | None] = {}
         reads = []
         for r in s["reads_state"]:
@@ -209,13 +230,13 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         raw_call = _clean_call(res.data)
         call, injected = inj.exec(s["step_id"], raw_call) if inj else (raw_call, False)
         node = trace.add(Node(nid, "exec", ["plan"] + [w for _, w in reads if w], call,
-                              reads=reads, injected=injected))
+                              reads=reads, injected=injected, inputs=fingerprint.exec_inputs(s, cited, state)))
         _fill(node, res)
         if verify:
             inputs = (f"Plan step: {json.dumps(s)}\nFacts:\n" + "\n".join(f.render() for f in cited)
                       + "\nState:\n" + "\n".join(f"{k} = {v}" for k, v in state.items()))
             if run_verifier(node, "executor", inputs, call, injected, res):
-                fixed = repair(node, res, lambda: agents.execute(llm, s, cited, state, use_cache=False))
+                fixed = repair(node, res, lambda: agents.execute(llm, s, cited, state, use_cache=bool(retry_salt)))
                 call, injected = _clean_call(fixed.data), False
                 node.output, node.injected = call, False
         if injected:

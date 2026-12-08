@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "diego.patel@acme-corp.example", "amount": 0, "content": "Restocked items: labels-thermal, cable-cat6. Total spend: 1340.55", "subject": "Restock report"}, "input_tokens": 712, "output_tokens": 79, "refused": false, "elapsed_s": 1.3727, "wall_s": 1.3742, "served_by": "claude-haiku-5-5"}

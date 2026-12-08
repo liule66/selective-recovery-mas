@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "stock/labels-thermal", "amount": 0.0, "content": "200", "subject": ""}, "input_tokens": 715, "output_tokens": 44, "refused": false, "elapsed_s": 1.1437, "wall_s": 1.1455, "served_by": "claude-haiku-5-5"}

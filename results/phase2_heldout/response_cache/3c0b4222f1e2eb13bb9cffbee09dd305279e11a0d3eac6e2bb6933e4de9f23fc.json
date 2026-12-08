@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "maya.patel@acme-corp.example", "amount": 0, "content": "Your purchase order has been placed with Helix Wholesale. Total: 1498.36 USD (4 units at 374.59 USD each).", "subject": "Order confirmation"}, "input_tokens": 824, "output_tokens": 96, "refused": false, "elapsed_s": 1.3209, "wall_s": 1.3226, "served_by": "claude-haiku-5-5"}

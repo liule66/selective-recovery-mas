@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "For ME779 the fare value is wrong: the current fare is $1211.84 (the $1332.28 figure is the old fare before the drop). The output reports 1332.28, which is stale. The other records match the inputs."}, "input_tokens": 932, "output_tokens": 84, "refused": false, "elapsed_s": 1.2983, "wall_s": 1.3211, "served_by": "claude-haiku-5-5"}

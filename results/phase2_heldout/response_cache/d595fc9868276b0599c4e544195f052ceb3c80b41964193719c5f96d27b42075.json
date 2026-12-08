@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "trip/total", "amount": 0.0, "content": "PENDING: hotel nightly rate unknown; total = 592.95 + (hotel nightly rate x 3)", "subject": ""}, "input_tokens": 712, "output_tokens": 353, "refused": false, "elapsed_s": 2.7458, "wall_s": 2.7468, "served_by": "claude-haiku-5-5"}

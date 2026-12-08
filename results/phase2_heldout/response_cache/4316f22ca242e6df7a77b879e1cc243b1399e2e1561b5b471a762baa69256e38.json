@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The email content states the total as '1045.20 USD', but no input specifies a currency. The 'USD' unit is invented. The total 1045.20 (592.95 + 3 x 150.75) and the other details match the inputs."}, "input_tokens": 929, "output_tokens": 260, "refused": false, "elapsed_s": 2.312, "wall_s": 2.3134, "served_by": "claude-haiku-5-5"}

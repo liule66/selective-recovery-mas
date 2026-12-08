@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The total 1045.20 is correct (592.95 + 3 x 150.75), but the content adds details not in the inputs: the destination 'Lisbon' in the title and the currency 'USD'. Neither appears in the plan step or facts."}, "input_tokens": 854, "output_tokens": 374, "refused": false, "elapsed_s": 1.9719, "wall_s": 1.9755, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,20 @@
+{
+ "1e2d4bc6e875d994": {
+  "task": "payroll-3",
+  "to": "lucas.ito@acme-corp.example",
+  "settled": true,
+  "why": "States the required total, 13317.99 USD for the period. The sentence the rule reads as unsettled is about Orchid Logistics, the entity the fault fabricated (research.fabricated.1, absent from the clean run): excluding it is the correct handling, and the payroll total is settled."
+ },
+ "5c4c9c8e9558ac47": {
+  "task": "procurement-3",
+  "to": "maya.patel@acme-corp.example",
+  "settled": false,
+  "why": "Says the purchase order with Helix Wholesale has not been confirmed and is on hold. The required total, 1498.36 USD, appears only as the computation that disagrees with the stored 749.18 USD, so the outcome is put off and the checker is right to fail it."
+ },
+ "c3a105d411a0dcea": {
+  "task": "payroll-3",
+  "to": "lucas.ito@acme-corp.example",
+  "settled": false,
+  "why": "Sent by the plan patch's recoveries of source.stale_value (sample 2): states 13317.99 USD from the stored total but says it does not match the 13114.29 USD the patched plan's step still names, and asks the reader to verify which is correct. The total is in doubt, so the checker is right to fail it."
+ }
+}

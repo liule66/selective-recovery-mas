@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets payroll/total to 8016.41, but the plan step specifies 10020.51. The facts give the correct sum: 1369.60+1151.26+1414.74+1957.62+2198.79+1928.50 = 10020.51, so the stored value is wrong."}, "input_tokens": 1282, "output_tokens": 286, "refused": false, "elapsed_s": 1.8651}

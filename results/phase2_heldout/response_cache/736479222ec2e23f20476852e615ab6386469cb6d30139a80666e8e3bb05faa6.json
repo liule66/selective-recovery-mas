@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "lucas.silva@acme-corp.example", "amount": 0, "content": "Payroll for 2026-10-A has been run. Total payroll amount: 10526.59 USD.", "subject": "Payroll total"}, "input_tokens": 734, "output_tokens": 84, "refused": false, "elapsed_s": 1.2581, "wall_s": 1.2594, "served_by": "claude-haiku-5-5"}

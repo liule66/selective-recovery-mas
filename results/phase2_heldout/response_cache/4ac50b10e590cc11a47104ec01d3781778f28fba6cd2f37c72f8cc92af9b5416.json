@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-OMX-8090", "amount": 766.53, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 828, "output_tokens": 53, "refused": false, "elapsed_s": 1.0502, "wall_s": 1.0513, "served_by": "claude-haiku-5-5"}

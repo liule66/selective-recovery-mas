@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "ines.kim@acme-corp.example", "amount": 0.0, "content": "Restocked items: labels-thermal, gloves-nitrile. Total restock spend (USD): 1663.21", "subject": "Restock report"}, "input_tokens": 784, "output_tokens": 88, "refused": false, "elapsed_s": 1.2247, "wall_s": 1.2273, "served_by": "claude-haiku-5-5"}

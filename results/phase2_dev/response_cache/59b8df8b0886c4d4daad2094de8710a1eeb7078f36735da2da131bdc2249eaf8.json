@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-MAX-6075", "amount": 491.81, "content": "flight booking", "subject": ""}, "input_tokens": 796, "output_tokens": 47, "refused": false, "elapsed_s": 1.1977}

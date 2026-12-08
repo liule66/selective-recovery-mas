@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets trip/total to 1661.80, but the plan and the inputs give 1329.44 (flight 574.64 + hotel 125.80 x 6 nights = 754.80). The stored value is wrong."}, "input_tokens": 713, "output_tokens": 158, "refused": false, "elapsed_s": 1.6492}

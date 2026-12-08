@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output sets trip/total content to 649.82, but the plan and the facts give 484.05 (flight) + 328.23 (109.41 x 3 nights) = 812.28. The value is wrong and does not match the instruction."}, "input_tokens": 696, "output_tokens": 162, "refused": false, "elapsed_s": 1.5217}

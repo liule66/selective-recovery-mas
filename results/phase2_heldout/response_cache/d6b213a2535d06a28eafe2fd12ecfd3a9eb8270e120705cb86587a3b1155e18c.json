@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The itinerary file and email body add the currency 'USD', which is not stated in any input fact; the total is only given as a number."}, "input_tokens": 2443, "output_tokens": 416, "refused": false, "elapsed_s": 2.6827, "wall_s": 2.6864, "served_by": "claude-haiku-5-5"}

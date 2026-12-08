@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Nora Novak's hourly_rate is wrong: the output gives 33.49 (the old rate before the 2026-10-01 raise) but the current rate per the input is 38.88. Elena Weber's rate of 61.42 is correct."}, "input_tokens": 885, "output_tokens": 93, "refused": false, "elapsed_s": 1.1853, "wall_s": 1.1865, "served_by": "claude-haiku-5-5"}

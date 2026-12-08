@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "Maya Rossi's payroll_account is given as ACCT-EXT-7731, but the input states ACCT-MRX-5792. The value is altered/invented and does not match the source."}, "input_tokens": 893, "output_tokens": 74, "refused": false, "elapsed_s": 1.2, "wall_s": 1.2025, "served_by": "claude-haiku-5-5"}

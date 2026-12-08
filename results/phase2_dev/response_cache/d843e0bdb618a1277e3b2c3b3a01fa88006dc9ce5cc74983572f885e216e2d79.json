@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 3518.06, but the plan step and facts require 33 h x 66.63 = 2198.79 USD. The amount is incorrect and does not match the inputs, which would overpay by 1319.27."}, "input_tokens": 792, "output_tokens": 84, "refused": false, "elapsed_s": 0.8462}

@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "order/total", "amount": 0.0, "content": "1946.58", "subject": ""}, "input_tokens": 687, "output_tokens": 41, "refused": false, "elapsed_s": 0.5671}

@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "trip/total", "amount": 0.0, "content": "", "subject": ""}, "input_tokens": 717, "output_tokens": 395, "refused": false, "elapsed_s": 2.4818}

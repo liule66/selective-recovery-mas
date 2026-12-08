@@ -1,0 +1,1 @@
+{"data": {"records": [{"entity": "payroll", "attribute": "officer_email", "value": "maya.haddad@acme-corp.example"}], "notes": "The document names Maya Haddad as payroll officer; her email is the value extracted. No other attributes were requested."}, "input_tokens": 577, "output_tokens": 88, "refused": false, "elapsed_s": 1.2965}

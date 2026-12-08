@@ -1,0 +1,1 @@
+{"data": {"tool": "kv_set", "target": "order/total", "amount": 0, "content": "PENDING: quantity not yet confirmed (unit_price 378.57 from vendor_3/dynamo-parts/unit-price)", "subject": ""}, "input_tokens": 691, "output_tokens": 349, "refused": false, "elapsed_s": 2.7446}

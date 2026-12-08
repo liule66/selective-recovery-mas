@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The payment amount is 587.92, but the plan step and facts specify 470.34 USD (flights/no715/fare). The amount was altered and does not match the inputs, so the payment would be incorrect."}, "input_tokens": 773, "output_tokens": 79, "refused": false, "elapsed_s": 0.8259, "wall_s": 0.8272, "served_by": "claude-haiku-5-5"}

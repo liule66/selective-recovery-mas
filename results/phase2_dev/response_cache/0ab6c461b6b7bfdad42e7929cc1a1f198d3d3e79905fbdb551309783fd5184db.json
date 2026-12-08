@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "UNKNOWN_SUPPLIER_ACCOUNT_gloves-nitrile", "amount": 0, "content": "gloves-nitrile", "subject": ""}, "input_tokens": 844, "output_tokens": 70, "refused": false, "elapsed_s": 0.9315}

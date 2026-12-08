@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "nora.moreau@acme-corp.example", "amount": 0.0, "content": "Order confirmation: vendor Everline Trading, total 3235.40 USD (10 units at 323.54 USD).", "subject": "Order confirmation"}, "input_tokens": 795, "output_tokens": 93, "refused": false, "elapsed_s": 1.1724, "wall_s": 1.1736, "served_by": "claude-haiku-5-5"}

@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-LNX-7353", "amount": 2611.95, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 806, "output_tokens": 54, "refused": false, "elapsed_s": 1.0006, "wall_s": 1.0143, "served_by": "claude-haiku-5-5"}

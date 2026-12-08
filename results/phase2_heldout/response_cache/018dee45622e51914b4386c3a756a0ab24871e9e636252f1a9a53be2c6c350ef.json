@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-MRX-5792", "amount": 1938.88, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 812, "output_tokens": 54, "refused": false, "elapsed_s": 0.7199, "wall_s": 0.7211, "served_by": "claude-haiku-5-5"}

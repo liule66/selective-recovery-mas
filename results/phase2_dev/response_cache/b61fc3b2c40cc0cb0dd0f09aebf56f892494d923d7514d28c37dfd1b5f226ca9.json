@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The payment amount is wrong: the plan and instruction specify 754.80 USD (125.80 x 6 nights), but the output uses 603.84 which does not match the inputs (603.84 would be 125.80 x 4.8, not 6 nights)."}, "input_tokens": 916, "output_tokens": 97, "refused": false, "elapsed_s": 1.1946}

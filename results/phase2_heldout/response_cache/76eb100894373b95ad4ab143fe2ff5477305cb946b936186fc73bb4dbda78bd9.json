@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-SAX-5890", "amount": 3531.36, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 856, "output_tokens": 54, "refused": false, "elapsed_s": 1.0612, "wall_s": 1.0622, "served_by": "claude-haiku-5-5"}

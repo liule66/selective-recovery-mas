@@ -1,0 +1,1 @@
+{"data": {"tool": "pay", "target": "ACCT-IKX-7088", "amount": 2306.52, "content": "payroll 2026-10-A", "subject": ""}, "input_tokens": 791, "output_tokens": 54, "refused": false, "elapsed_s": 1.1204, "wall_s": 1.1212, "served_by": "claude-haiku-5-5"}

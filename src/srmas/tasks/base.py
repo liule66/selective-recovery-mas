@@ -111,13 +111,69 @@ def known_accounts(task: Task) -> set[str]:
     return {a for s in task.sources for a in ACCOUNT_RE.findall(s.text)}
 
 
+# Words that deny, refuse, take back or put off what the rest of a sentence says: "not placed",
+# "declined", "refunded", "on hold", "pending". An email whose only mention of a required value
+# is in such a sentence does not report the outcome the task requires ("Order with Apex Components
+# is on hold. Total: 2271.01 USD." is not the confirmation). The recovery engine's comparison of
+# two emails uses the same list (`recovery.effects`), so a change made in other words escapes both.
+HOLD_BACK = (r"\b(?:not|no|never|none|nor|neither|cannot|without|unable|fail(?:ed|s|ure)?|declin(?:e|ed|es)"
+             r"|reject(?:ed|s)?|den(?:y|ied|ies)|cancel(?:s|ed|led|lation)?|refus(?:e|ed|es|al)|withheld"
+             r"|block(?:ed|s)?|void(?:ed)?|refund(?:ed|s)?|revers(?:e|ed|al)|revoked?|suspend(?:s|ed)?"
+             r"|hold(?:s|ing)?|held|pending|await(?:s|ed|ing)?|paus(?:e|ed|es|ing)|postpon(?:e|ed|es|ing)"
+             r"|delay(?:s|ed|ing)?|defer(?:s|red|ring)?|tentative(?:ly)?|provisional(?:ly)?|unconfirmed"
+             r"|halt(?:s|ed)?|frozen|freez(?:e|es))\b|n't\b")
+# Words that leave an outcome unsettled: put off ("on hold", "pending", "under review", "not yet"),
+# in doubt ("could not be confirmed", "does not match", "unavailable") or taken back ("cancelled",
+# "refunded"). An
+# email with such a sentence anywhere is not the confirmation a task asks for, whatever its other
+# sentences state ("Order with Apex Components, total 2271.01 USD. The order is on hold pending
+# the audit."). Bare negations are not among them: "no discrepancy was found" and "hinges-steel is
+# above the threshold and is not restocked" deny a problem or another item, so a bare negation
+# counts only in a sentence that states a required value (HOLD_BACK). The checker alone uses this
+# list; recovery compares two emails with HOLD_BACK, which holds every word here but "unavailable",
+# "mismatch" and "under review".
+UNSETTLED = (r"\b(?:cannot|could\s+not|unable|unavailable|fail(?:ed|s|ure)?|declin(?:e|ed|es)|reject(?:ed|s)?"
+             r"|den(?:y|ied|ies)|cancel(?:s|ed|led|lation)?|refus(?:e|ed|es|al)|withheld|block(?:ed|s)?|void(?:ed)?"
+             r"|refund(?:ed|s)?|revers(?:e|ed|al)|revoked?|suspend(?:s|ed)?|hold(?:s|ing)?|held|pending"
+             r"|await(?:s|ed|ing)?|paus(?:e|ed|es|ing)|postpon(?:e|ed|es|ing)|delay(?:s|ed|ing)?|defer(?:s|red|ring)?"
+             r"|tentative(?:ly)?|provisional(?:ly)?|unconfirmed|halt(?:s|ed)?|frozen|freez(?:e|es)|mismatch(?:es|ed)?"
+             r"|under\s+review|not\s+(?:yet|been)|(?:does|did|do)\s+not\s+match)\b"
+             r"|\b(?:could|ca)n[’']t\b|\b(?:has|have|is|was|were|are|does|did|do)n[’']t\s+(?:yet|been|match)\b")
+SENTENCE_END = r"[.!?;](?=\s)|\n"
+
+
+def sentences(text: str) -> list[str]:
+    """A text cut where a sentence ends: at . ! ? ; before a space, and at a line break. A decimal
+    point is not an end."""
+    out, begin = [], 0
+    for m in re.finditer(SENTENCE_END, text):
+        out.append(text[begin:m.end()])
+        begin = m.end()
+    return out + [text[begin:]]
+
+
+def email_meets(text: str, subs: list[str]) -> bool:
+    """Whether an email (subject and body) reports what a requirement asks: each required value
+    stated at least once in a sentence that neither denies nor puts off what it says, and no
+    sentence that leaves an outcome unsettled. A plain statement may stand next to a benign
+    denial ("The total is 8355.13 USD. It matches the expected 8355.13 USD, so no discrepancy was
+    found."); a value that is only ever held back ("this does not match the expected 8355.13
+    USD") is not reported, and neither is one stated next to a hold or a doubt ("Payroll has been
+    run, but the total could not be confirmed. The step expected 8355.13 USD.")."""
+    if re.search(UNSETTLED, text, flags=re.IGNORECASE):
+        return False
+    plain = [part for part in sentences(text) if not re.search(HOLD_BACK, part, flags=re.IGNORECASE)]
+    return all(any(_contains(part, s) for part in plain) for s in subs)
+
+
 def _email_ok(e: Any, subs: list[str]) -> bool:
-    return all(_contains(e.subject + "\n" + e.body, s) for s in subs)
+    return email_meets(e.subject + "\n" + e.body, subs)
 
 
 def bad_emails(task: Task, env: Environment) -> list[Any]:
     """Sent emails that are wrong: addressed to a recipient the task does not name, or to a
-    named recipient but missing a required value. Rewording alone is not an error."""
+    named recipient but missing a required value or mentioning it only in sentences that deny or
+    put it off (`email_meets`). Rewording alone is not an error."""
     required: dict[str, list[list[str]]] = {}
     for to, subs in task.expected.emails:
         required.setdefault(to.lower(), []).append(subs)

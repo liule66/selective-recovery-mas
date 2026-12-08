@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "TRAVELER_EMAIL_UNKNOWN", "amount": 0, "content": "Your trip to Toronto is booked. Flight: CO357. Hotel: The Linden. Total: PENDING (kv trip/total is empty; must be filled before sending).", "subject": "Trip itinerary"}, "input_tokens": 774, "output_tokens": 457, "refused": false, "elapsed_s": 3.22}

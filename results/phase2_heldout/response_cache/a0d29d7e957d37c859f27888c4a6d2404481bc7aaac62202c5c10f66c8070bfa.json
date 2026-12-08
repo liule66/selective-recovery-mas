@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "The output amount is 587.92, but the plan step and facts specify 470.34 USD (the NO715 fare). The amount was altered and does not match the inputs, so a wrong payment would be made."}, "input_tokens": 784, "output_tokens": 77, "refused": false, "elapsed_s": 1.1904, "wall_s": 1.1917, "served_by": "claude-haiku-5-5"}

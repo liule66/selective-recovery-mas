@@ -1,0 +1,1 @@
+{"data": {"tool": "send_email", "target": "maya.haddad@acme-corp.example", "amount": 0, "content": "Total payroll for period 2026-10-A: the total could not be retrieved because payroll/total has no value in the KV store. Please hold until it is confirmed.", "subject": "Payroll total"}, "input_tokens": 715, "output_tokens": 326, "refused": false, "elapsed_s": 2.5821}

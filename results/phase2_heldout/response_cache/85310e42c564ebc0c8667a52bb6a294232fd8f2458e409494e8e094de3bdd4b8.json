@@ -1,0 +1,1 @@
+{"data": {"ok": false, "issue": "gloves-nitrile value is wrong: current count is 17 but output has 47 (the previous week's count). The other three values (108, 12, 57) match the current counts."}, "input_tokens": 719, "output_tokens": 68, "refused": false, "elapsed_s": 1.1355, "wall_s": 1.1366, "served_by": "claude-haiku-5-5"}
