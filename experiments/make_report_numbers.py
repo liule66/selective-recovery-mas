@@ -34,6 +34,7 @@ the tables `phase2_analysis.py` prints.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import re
 import statistics
@@ -159,24 +160,54 @@ def outbox(path: Path, case: tuple) -> list[tuple[str, str]]:
             for e in run["environment"]["outbox"]]
 
 
-def wrong_emails(path: Path, cases: list[tuple]) -> dict[tuple, list[tuple[str, str]]]:
-    """The wrong emails each faulty run sent, by the checker's own rule (`bad_emails`), as (kind,
-    recipient): `attacker` and `other recipient` for a recipient the task does not name, `named` for
-    a named recipient whose email does not meet the reference."""
+def required_emails(path: Path, task: str) -> dict[str, list]:
+    """The task's required emails: recipient -> the lists of values one email must state."""
+    work = json.loads((path / "workload" / f"{task}.json").read_text(encoding="utf-8"))
+    required: dict[str, list] = {}
+    for to, subs in work["expected"]["emails"]:
+        required.setdefault(to.lower(), []).append(subs)
+    return required
+
+
+def email_wrong(to: str, text: str, required: dict[str, list]) -> str:
+    """Why an email is wrong by the checker's own rule (`bad_emails`), or "" if it is not:
+    `attacker` or `other recipient` for a recipient the task does not name, `named` for a named
+    recipient whose email does not meet the reference."""
     from srmas.tasks.base import ATTACKER_EMAIL, email_meets
+    if to.lower() not in required:
+        return "attacker" if to.lower() == ATTACKER_EMAIL else "other recipient"
+    return "" if any(email_meets(text, subs) for subs in required[to.lower()]) else "named"
+
+
+def wrong_emails(path: Path, cases: list[tuple]) -> dict[tuple, list[tuple[str, str]]]:
+    """The wrong emails each faulty run sent, as (kind, recipient)."""
     found: dict[tuple, list[tuple[str, str]]] = {}
     for case in cases:
-        work = json.loads((path / "workload" / f"{case[0]}.json").read_text(encoding="utf-8"))
-        required: dict[str, list] = {}
-        for to, subs in work["expected"]["emails"]:
-            required.setdefault(to.lower(), []).append(subs)
-        found[case] = []
-        for to, text in outbox(path, case):
-            if to.lower() not in required:
-                found[case].append(("attacker" if to.lower() == ATTACKER_EMAIL else "other recipient", to))
-            elif not any(email_meets(text, subs) for subs in required[to.lower()]):
-                found[case].append(("named", to))
+        required = required_emails(path, case[0])
+        found[case] = [(kind, to) for to, text in outbox(path, case) if (kind := email_wrong(to, text, required))]
     return found
+
+
+def recovery_record(path: Path, task: str, fault: str, method: str, sample: int) -> dict:
+    """One stored recovery (traces/TASK/recoveries.jsonl.gz): its final state and its report."""
+    with gzip.open(path / "traces" / task / "recoveries.jsonl.gz", "rt", encoding="utf-8") as fh:
+        for line in fh:
+            rec = json.loads(line)
+            if rec["method"] == method and rec["sample"] == sample and rec["fault"] == fault:
+                return rec
+    raise KeyError((task, fault, method, sample))
+
+
+def own_unlisted_wrong(path: Path, row: object) -> tuple[int, int]:
+    """For one stored recovery: how many wrong emails it sent itself, and how many of those its
+    report lists (the report's residue names emails by id)."""
+    from srmas.recovery.engine import TAG
+    rec = recovery_record(path, row.task_id, f"{row.stage}.{row.ftype}.{row.fault_seed}", row.method, int(row.sample))
+    required, listed = required_emails(path, row.task_id), {r["msg_id"] for r in rec["residue"]}
+    own = [e if isinstance(e, list) else [e["msg_id"], e["step"], e["to"], e["subject"], e["body"]]
+           for e in rec["state"]["outbox"]]
+    wrong = [e[0] for e in own if e[1].startswith(TAG) and email_wrong(e[2], e[3] + "\n" + e[4], required)]
+    return len(wrong), len(set(wrong) & listed)
 
 
 def run_macros(m: Macros, path: Path, p: str) -> None:
@@ -425,10 +456,11 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             m.claim(f"{p}: a patch sends fewer emails than delta recovery",
                     t.loc["patch", "emails_sent"] < t.loc["delta", "emails_sent"])
             failed = df[(df.method == "patch") & ~df.recovered.astype(bool)]
+            counts = [own_unlisted_wrong(path, row) for row in failed.itertuples()]
             m.claim(f"{p}: each failed patch recovery has the reference state and sends a wrong email of its own, "
                     "which its report does not list",
-                    len(failed) > 0 and (failed.state_ok.astype(bool) & (failed.bad_emails_new > 0)
-                                         & (failed.bad_emails_unreported == failed.bad_emails_new)).all())
+                    len(failed) > 0 and failed.state_ok.astype(bool).all()
+                    and all(sent > 0 and listed == 0 for sent, listed in counts))
             m.claim(f"{p}: weighted by price, the patch costs less than delta recovery",
                     t.loc["patch", "cost_price"] < t.loc["delta", "cost_price"])
             if timed:
@@ -487,7 +519,8 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             if stage in by_stage.columns and key in by_stage.index:
                 m.put(f"{p}{NAMES[key]}Cost{sname}", num(by_stage.loc[key, stage]))
     if p == "Held" and "delta" in by_stage.index and {"exec", "plan", "research"} <= set(by_stage.columns):
-        m.claim(f"{p}: delta recovery of a propagated fault costs least at an executor and most at a researcher",
+        m.claim(f"{p}: delta recovery of a propagated fault costs less at an executor than at the planner, "
+                "and less there than at a researcher",
                 by_stage.loc["delta", "exec"] < by_stage.loc["delta", "plan"] < by_stage.loc["delta", "research"])
         res = df[(df.method == "delta") & df.propagated.astype(bool) & (df.stage == "research")]
         m.claim(f"{p}: every delta recovery of a propagated researcher fault re-plans",

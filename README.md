@@ -157,9 +157,9 @@ before the workflow acts on it.
   19.4 ms at its slow first size). The store keeps every version and never compacts. A
   copy-on-write snapshot (not measured) would grow with the blocks a run changed, and would still
   lose the later writes of others.
-- **Randomized check.** At the frozen revision the recovered state matches a fault-free run in all
-  485,730 recoveries of 250 generated tasks; the engine as it stood before the second review
-  differs in 160,734.
+- **Randomized check.** At the frozen revision the check finds no difference from a fault-free run
+  in any of 485,730 recoveries of 250 generated tasks; on the engine as it stood before the second
+  review it differs in 160,734 of 473,970.
 
 The report's numbers are macros generated from these result directories
 (`python experiments/make_report_numbers.py ... --check report/final/main.tex` fails if a number is
