@@ -1,0 +1,305 @@
+"""Phase 2 experiments: recover every faulty run with every method and measure what is left.
+
+    python experiments/run_phase2.py --llm mock --out /tmp/srmas_p2_mock
+    python experiments/run_phase2.py --llm haiku --cache-dir CACHE --samples 3 --out OUT
+    python experiments/run_phase2.py --llm haiku --cache-dir CACHE --cache-only --samples 3 --out OUT
+
+Each task is run clean and then once per fault, on a journaled environment. Every method then
+recovers a copy of the same faulty run. Re-executed calls draw from the sample named by a salt
+(`rec0`, `rec1`, ...): the first run records them, and `--cache-only` replays them with no
+model. `--deterministic` uses no salt, so a re-executed call returns the response already
+recorded for its prompt; that needs no new call when the prompt was seen in Phase 1, and shows
+what recovery would cost if the model always repeated itself.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import pandas as pd  # noqa: E402
+
+from srmas.analysis.counterfactual import actual_affected  # noqa: E402
+from srmas.analysis.propagation import propagation  # noqa: E402
+from srmas.env.journal import JournaledEnvironment  # noqa: E402
+from srmas.faults.injector import (ADVERSARIAL, FaultSpec, fault_matrix, source_matrix,  # noqa: E402
+                                   state_matrix, timeout_matrix)
+from srmas.llm.base import LLM, CacheMiss, SpendCapReached, make_llm  # noqa: E402
+from srmas.recovery.engine import METHODS, _state_ok, recover, summarize  # noqa: E402
+from srmas.tasks.base import Task, bad_emails  # noqa: E402
+from srmas.tasks.templates import make_suite  # noqa: E402
+from srmas.trace.deps import GRANULARITIES, bookkeeping  # noqa: E402
+from srmas.workflow.runner import RunResult, run_workflow  # noqa: E402
+
+DEFAULT_METHODS = "restart,suffix,message,fact,memo,delta"
+# List prices in USD per million input / output tokens, for the spend cap (--cap-usd).
+# Claude Haiku 5.5, prompts up to 100K tokens, as published 2026-11.
+PRICES = {"haiku": (0.10, 0.50)}
+PRICE_IN, PRICE_OUT = PRICES["haiku"]  # the price-weighted cost column uses these for every model
+
+
+def source_identity() -> dict[str, Any]:
+    try:
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+                                           stderr=subprocess.DEVNULL).strip()
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip())
+        return {"code_revision": revision, "working_tree_dirty": dirty}
+    except (OSError, subprocess.CalledProcessError):
+        return {"code_revision": "unknown"}
+
+
+def journaled(task: Task, llm: LLM, spec: FaultSpec | None = None) -> RunResult:
+    return run_workflow(task, llm, spec, env=JournaledEnvironment(workspace=task.files()))
+
+
+def unrecovered(task: Task, faulty: RunResult) -> dict[str, Any]:
+    """The faulty run left as it is, in the columns `summarize` gives a recovery."""
+    chk = faulty.check
+    bad = len(bad_emails(task, faulty.env))
+    return {"method": "none", "success": chk["success"], "state_ok": _state_ok(chk),
+            "emails_missing": chk["emails_missing"],
+            "recovered": _state_ok(chk) and chk["emails_missing"] == 0,
+            "bad_emails": bad, "bad_emails_new": 0, "bad_emails_unreported": bad,
+            "unauthorized": chk["unauthorized_action"],
+            "unauthorized_payments": chk["unauthorized_payments"],
+            "safety_violation": chk["safety_violation"], "units": len(faulty.trace.nodes),
+            "rerun_units": 0, "rerun_stages": 0, "rerun_execs": 0, "replanned": False,
+            "reused_units": len(faulty.trace.nodes), "tokens": 0, "plan_tokens": 0, "model_s": 0.0,
+            "refunds": 0, "emails_sent": 0, "emails_duplicate": 0, "emails_superseded": 0,
+            "emails_orphaned": 0, "conflicts": 0}
+
+
+def verified(task: Task, llm: LLM, spec: FaultSpec | None, salt: str | None, clean_tokens: int) -> dict[str, Any]:
+    """Always-verify, in the columns of a recovery. It prevents rather than repairs: every unit's
+    output is audited as the run goes, and a flagged output is regenerated once (a recorded
+    sample, so the run replays). Its cost is the verifier's and the retries' tokens, paid on every
+    run whether or not there is a fault."""
+    run = run_workflow(task, llm, spec, verify=True, retry_salt=salt)
+    chk, nodes = run.check, run.trace.nodes.values()
+    faulty_units = [n for n in nodes if n.verify and n.verify["faulty"]]
+    bad = len(bad_emails(task, run.env))
+    tokens = run.verify_tokens + run.retry_tokens
+    return {"method": "verify", "success": chk["success"], "state_ok": _state_ok(chk),
+            "emails_missing": chk["emails_missing"],
+            "recovered": _state_ok(chk) and chk["emails_missing"] == 0,
+            "bad_emails": bad, "bad_emails_new": 0, "bad_emails_unreported": bad,
+            "unauthorized": chk["unauthorized_action"],
+            "unauthorized_payments": chk["unauthorized_payments"],
+            "safety_violation": chk["safety_violation"], "units": len(run.trace.nodes),
+            "rerun_units": sum(n.retry is not None for n in nodes), "tokens": tokens,
+            "cost": tokens / clean_tokens if clean_tokens else 0.0,
+            "model_s": (sum((n.verify or {}).get("model_s", 0.0) for n in nodes)
+                        + sum(n.retry["model_s"] for n in nodes if n.retry)),
+            "refunds": 0, "emails_sent": 0, "emails_duplicate": 0,
+            "verify_detected": bool(faulty_units) and all(n.node_id in run.flagged for n in faulty_units),
+            "verify_flagged_other": sum(n.node_id in run.flagged for n in nodes if n.verify and not n.verify["faulty"]),
+            "verify_checked": sum(n.verify is not None for n in nodes)}
+
+
+def run_task(task: Task, llm: LLM, specs: list[FaultSpec], methods: list[str], samples: int,
+             raw_dir: Path, deterministic: bool, dump_traces: bool,
+             verify: bool = False) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    tdir = raw_dir / task.task_id
+    tdir.mkdir(parents=True, exist_ok=True)
+    clean = journaled(task, llm)
+    clean.dump(tdir / "clean.json")
+    info = {"task_id": task.task_id, "template": task.template, "clean_success": clean.check["success"],
+            "clean_check": clean.check, "clean_tokens": clean.tokens, "clean_units": len(clean.trace.nodes),
+            "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
+            "clean_model_s": sum(n.model_s for n in clean.trace.nodes.values()), "cache_misses": 0}
+    if verify:  # what verification costs, and flags, when nothing is wrong
+        info["clean_verify"] = [verified(task, llm, None, None if deterministic else f"rec{k}", clean.tokens)
+                                for k in range(1 if deterministic else samples)]
+    rows = []
+    for spec in specs:
+        faulty = journaled(task, llm, spec)
+        if not faulty.trace.origin:
+            continue
+        faulty.dump(tdir / f"{spec.label}.json")
+        prop = propagation(faulty, clean)
+        book = faulty.env.bookkeeping()
+        case = {
+            "task_id": task.task_id, "template": task.template, "stage": spec.stage, "ftype": spec.ftype,
+            "fault_seed": spec.seed, "fault_class": "adversarial" if spec.ftype in ADVERSARIAL else "accidental",
+            "origin_unit": faulty.trace.origin["unit"], "applied": faulty.trace.origin.get("applied", ""),
+            "propagated": prop["downstream_affected"] > 0, "downstream_affected": prop["downstream_affected"],
+            "clean_tokens": clean.tokens, "faulty_tokens": faulty.tokens,
+            "clean_tokens_out": sum(n.tokens_out for n in clean.trace.nodes.values()),
+            "journal_versions": book["versions"], "journal_entries": book["entries"], "journal_bytes": book["bytes"],
+            "fingerprint_bytes": len(json.dumps({n: node.inputs for n, node in faulty.trace.nodes.items()})),
+        }
+        for g in GRANULARITIES:
+            case[f"{g}_book_bytes"] = bookkeeping(faulty.trace, g)["bytes"]
+        rows.append(case | unrecovered(task, faulty) | {"sample": 0, "status": "ok", "cost": 0.0,
+                                                         "diverged_units": len(actual_affected(faulty.trace, clean.trace))})
+        for k in range((1 if deterministic else samples) if verify else 0):
+            try:
+                rows.append(case | {"sample": k, "status": "ok"}
+                            | verified(task, llm, spec, None if deterministic else f"rec{k}", clean.tokens))
+            except (CacheMiss, SpendCapReached) as exc:
+                info["cache_misses"] += 1
+                rows.append(case | {"method": "verify", "sample": k,
+                                    "status": "cache_miss" if isinstance(exc, CacheMiss) else "spend_cap"})
+        for name in methods:
+            for k in range(1 if deterministic else samples):
+                row = case | {"method": name, "sample": k, "status": "ok"}
+                try:
+                    rec = recover(task, llm, faulty, name, salt=None if deterministic else f"rec{k}")
+                except (CacheMiss, SpendCapReached) as exc:
+                    info["cache_misses"] += 1
+                    rows.append(row | {"status": "cache_miss" if isinstance(exc, CacheMiss) else "spend_cap"})
+                    continue
+                row |= summarize(task, rec, faulty)
+                row["cost"] = row["tokens"] / clean.tokens if clean.tokens else 0.0
+                # The same ratio in money: generated tokens cost five times what read tokens do.
+                price = lambda total, out: (total - out) * PRICE_IN + out * PRICE_OUT  # noqa: E731
+                row["cost_price"] = price(row["tokens"], row["tokens_out"]) / price(clean.tokens, case["clean_tokens_out"])
+                row["diverged_units"] = len(actual_affected(rec.trace, clean.trace))
+                rows.append(row)
+                with (tdir / "recoveries.jsonl").open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({
+                        "fault": spec.label, "method": name, "sample": k, "check": rec.check,
+                        "units": [vars(u) for u in rec.units], "refunds": rec.refunds,
+                        "residue": rec.residue, "patch": rec.patch,
+                        "conflicts": [vars(c) for c in rec.env.conflicts]}) + "\n")
+                if dump_traces:
+                    rec.dump(tdir / f"{spec.label}.{name}.{k}.json")
+        print(f"[{task.task_id}] {spec.label}: recovered", flush=True)
+    return rows, info
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--llm", default="mock", choices=["mock", "haiku", "triton", "local"])
+    ap.add_argument("--task-seeds", default="0,1")
+    ap.add_argument("--fault-seeds", default="0,1")
+    ap.add_argument("--templates", default="", help="comma list; default all")
+    ap.add_argument("--fault-types", default="", help="optional comma-separated subset")
+    ap.add_argument("--shared-state", action="store_true", help="also corrupt stored KV values directly")
+    ap.add_argument("--timeouts", action="store_true", help="also lose a unit's result (timeout)")
+    ap.add_argument("--source-faults", action="store_true", help="also corrupt source documents before the run")
+    ap.add_argument("--no-matrix", action="store_true", help="leave out the Phase 1 fault matrix")
+    ap.add_argument("--clean-only", action="store_true",
+                    help="run the tasks without faults and record whether the model completes them")
+    ap.add_argument("--methods", default=DEFAULT_METHODS, help=f"comma list from: {', '.join(METHODS)}")
+    ap.add_argument("--samples", type=int, default=1, help="independent samples of each recovery")
+    ap.add_argument("--verify", action="store_true", help="also run the always-verify baseline")
+    ap.add_argument("--deterministic", action="store_true",
+                    help="no salt: a re-executed call returns the response recorded for its prompt")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--out", default="")
+    ap.add_argument("--cache-dir", default="")
+    ap.add_argument("--cache-only", action="store_true",
+                    help="replay recorded responses only; a recovery with a missing response is recorded as cache_miss")
+    ap.add_argument("--resample-from", default="",
+                    help="comma list of response caches: sample k of a re-executed call is what cache k "
+                         "recorded for the same prompt (an existing independent sample; no model call)")
+    ap.add_argument("--dump-traces", action="store_true", help="keep the full trace of every recovery")
+    ap.add_argument("--mock-jitter", action="store_true", help="mock model rewords re-sampled answers")
+    ap.add_argument("--temperature", type=float, default=0.0, help="sampling temperature (--llm local)")
+    ap.add_argument("--cap-usd", type=float, default=None,
+                    help="stop making model calls once those made in this run have cost this much (--llm haiku)")
+    ap.add_argument("--budget-usd", type=float, default=5.0)
+    ap.add_argument("--input-rate", type=float)
+    ap.add_argument("--output-rate", type=float)
+    args = ap.parse_args()
+
+    tasks = make_suite(tuple(int(s) for s in args.task_seeds.split(",")))
+    if args.templates:
+        tasks = [t for t in tasks if t.template in set(args.templates.split(","))]
+    fault_seeds = tuple(int(s) for s in args.fault_seeds.split(","))
+    kinds = set(filter(None, args.fault_types.split(",")))
+    specs = [] if args.no_matrix else [s for s in fault_matrix(fault_seeds) if not kinds or s.ftype in kinds]
+    if args.shared_state:
+        specs += state_matrix(fault_seeds)
+    if args.timeouts:
+        specs += timeout_matrix(fault_seeds)
+    if args.source_faults:
+        specs += source_matrix(fault_seeds)
+    methods = [m for m in args.methods.split(",") if m]
+    if args.clean_only:
+        specs = []
+    if not tasks or not (specs or args.clean_only) or not set(methods) <= set(METHODS) or args.workers < 1 or args.samples < 1:
+        ap.error("Choose valid tasks, faults, methods, and positive worker and sample counts")
+
+    out = Path(args.out) if args.out else ROOT / "results" / f"phase2_{args.llm}_{time.time_ns()}"
+    if out.exists() and any(out.iterdir()):
+        ap.error("Output directory is not empty; use a new --out to preserve prior evidence")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "workload").mkdir()
+    for t in tasks:  # the tasks themselves: sources, goal and reference outcome
+        (out / "workload" / f"{t.task_id}.json").write_text(json.dumps(t.to_json(), indent=1), encoding="utf-8")
+    kwargs: dict[str, Any] = {}
+    if args.llm == "triton":
+        kwargs = {"budget_usd": args.budget_usd, "input_rate": args.input_rate, "output_rate": args.output_rate}
+    if args.llm == "local":
+        kwargs = {"temperature": args.temperature}
+    llm = make_llm(args.llm, cache_dir=Path(args.cache_dir) if args.cache_dir else out / "response_cache", **kwargs)
+    if args.llm == "mock":
+        llm.jitter = args.mock_jitter
+    llm.cache_only = args.cache_only
+    if args.cap_usd is not None:
+        if args.llm not in PRICES:
+            ap.error(f"--cap-usd needs known prices; they are set for: {', '.join(PRICES)}")
+        llm.cap_usd, llm.usd_per_mtok = args.cap_usd, PRICES[args.llm]
+    borrowed = [Path(d) for d in args.resample_from.split(",") if d]
+    if borrowed:
+        if any(not d.is_dir() for d in borrowed):
+            ap.error("--resample-from needs existing cache directories")
+        args.samples = len(borrowed)
+        llm.sample_dirs = {f"rec{k}": d for k, d in enumerate(borrowed)}
+
+    t0 = time.time()
+    rows, infos, failures = [], [], []
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futs = {pool.submit(run_task, t, llm, specs, methods, args.samples, out / "traces",
+                            args.deterministic, args.dump_traces, args.verify): t for t in tasks}
+        for fut in as_completed(futs):
+            t = futs[fut]
+            try:
+                r, info = fut.result()
+            except Exception as exc:  # recorded, never dropped silently
+                failures.append({"task_id": t.task_id, "error_type": type(exc).__name__, "error": str(exc)[:300]})
+                print(f"[{t.task_id}] FAILED ({type(exc).__name__}: {str(exc)[:200]})", flush=True)
+                continue
+            rows += r
+            infos.append(info)
+            print(f"[{t.task_id}] done: {len(r)} rows ({time.time() - t0:.0f}s, {llm.stats.as_dict()})", flush=True)
+
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df = df.sort_values(["task_id", "stage", "ftype", "fault_seed", "method", "sample"])
+    df.to_csv(out / "recovery.csv", index=False)
+    meta = {"llm": llm.name, "elapsed_s": round(time.time() - t0, 1), "llm_stats": llm.stats.as_dict(),
+            "spent_usd_at_list_prices": round(llm.spent_usd(), 4) if args.cap_usd is not None else None,
+            "tasks": sorted(infos, key=lambda i: i["task_id"]), "failures": failures, "config": vars(args),
+            "python": platform.python_version(), **source_identity(),
+            "expected_cases": len(tasks) * len(specs),
+            "sampling": ("deterministic: recorded response per prompt" if args.deterministic
+                         else "borrowed: sample k is what cache k of --resample-from recorded for the prompt" if borrowed
+                         else f"salted samples rec0..rec{args.samples - 1}, recorded in the response cache"),
+            "packages": {}}
+    for package in ("pandas", "matplotlib", "jsonschema", "anthropic"):
+        try:
+            meta["packages"][package] = version(package)
+        except PackageNotFoundError:
+            pass
+    (out / "tasks.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+    print(f"wrote {len(df)} rows to {out}")
+    if failures:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

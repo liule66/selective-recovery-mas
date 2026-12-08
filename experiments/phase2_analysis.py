@@ -1,0 +1,197 @@
+"""Phase 2 tables from a `run_phase2.py` result directory.
+
+    python experiments/phase2_analysis.py RESULT_DIR
+
+Reads `recovery.csv`, `tasks.json` and `traces/*/recoveries.jsonl`, and writes `analysis.txt`
+and `method_table.csv` next to them. Every number in the final report's recovery tables comes
+from these files. No model call is made.
+
+A *case* is one faulty run (task, fault cell, placement). Each method recovers every case once
+per sample; a case's value for a method is its mean over the samples, and the tables average
+cases. Intervals resample tasks, so they show the spread between tasks; the spread between
+samples is given separately.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+CASE = ["task_id", "stage", "ftype", "fault_seed"]
+ORDER = ["none", "verify", "restart", "suffix", "stage", "message", "fact", "fact-unit", "memo", "delta",
+         "delta-naive", "restart+reconcile", "message+reconcile", "fact+reconcile"]
+RATES = ["recovered", "state_ok", "success", "unauthorized"]
+MEANS = ["cost", "rerun_units", "refunds", "emails_sent", "emails_duplicate", "reused_wrong",
+         "bad_emails", "bad_emails_new", "bad_emails_unreported", "model_s", "diverged_units"]
+
+
+def family(df: pd.DataFrame) -> pd.Series:
+    """Which experiment a fault belongs to."""
+    out = pd.Series("matrix", index=df.index)
+    out[df.ftype == "state_value"] = "stored value"
+    out[df.ftype == "timeout"] = "timeout"
+    out[df.stage == "source"] = "source document"
+    return out
+
+
+def per_case(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    """One row per (case, method): the mean over samples."""
+    cols = [c for c in cols if c in df.columns]
+    return df.groupby(CASE + ["method"], as_index=False)[cols].mean(numeric_only=True)
+
+
+def method_table(df: pd.DataFrame) -> pd.DataFrame:
+    cols = RATES + MEANS
+    cases = per_case(df.assign(**{c: df[c].astype(float) for c in RATES if c in df.columns}), cols)
+    table = cases.groupby("method")[[c for c in cols if c in cases.columns]].mean()
+    table.insert(0, "cases", cases.groupby("method").size())
+    if "reused_wrong" in cases.columns:
+        table["runs_reused_wrong"] = cases.assign(x=cases.reused_wrong > 0).groupby("method").x.mean()
+    return table.reindex([m for m in ORDER if m in table.index])
+
+
+def bootstrap(cases: pd.DataFrame, value: str, a: str, b: str | None = None, n: int = 2000) -> tuple[float, float, float]:
+    """Mean of `value` for method a (minus method b if given), with a 95% interval that resamples
+    tasks. Differences are paired by case."""
+    wide = cases.pivot_table(index=CASE, columns="method", values=value)
+    x = wide[a] - wide[b] if b else wide[a]
+    x = x.dropna()
+    tasks = x.index.get_level_values("task_id")
+    groups = [x[tasks == t].to_numpy() for t in sorted(set(tasks))]
+    rng = np.random.default_rng(0)
+    means = [np.concatenate([groups[i] for i in rng.integers(0, len(groups), len(groups))]).mean() for _ in range(n)]
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return float(x.mean()), float(lo), float(hi)
+
+
+def fmt(table: pd.DataFrame, digits: int = 3) -> str:
+    return table.round(digits).to_string()
+
+
+def main(directory: str) -> None:
+    out = Path(directory)
+    df = pd.read_csv(out / "recovery.csv")
+    meta = json.loads((out / "tasks.json").read_text(encoding="utf-8"))
+    lines: list[str] = []
+    say = lines.append
+
+    say(f"Model: {meta['llm']}. Sampling: {meta.get('sampling', '')}.")
+    cases_all = df[df.method == "none"]
+    say(f"Cases: {len(cases_all)} faulty runs over {cases_all.task_id.nunique()} tasks "
+        f"({int(cases_all.propagated.sum())} where the fault reached a downstream unit). "
+        f"Clean runs passing: {sum(t['clean_success'] for t in meta['tasks'])} of {len(meta['tasks'])}.")
+    status = df.groupby(["method", "status"]).size().unstack(fill_value=0)
+    if "cache_miss" in status.columns and status.cache_miss.sum():
+        say("\nRecoveries that need a response the cache does not hold (left out below):")
+        say(status.to_string())
+    if meta.get("failures"):
+        say(f"\nFAILED tasks (incomplete data): {meta['failures']}")
+    df = df[df.status == "ok"].copy()
+    df["family"] = family(df)
+    methods = [m for m in ORDER if m in set(df.method)]
+
+    # Compare methods on the cases every method covers, so a cache miss does not tilt a mean.
+    n_samples = df[df.method != "none"].groupby(CASE + ["method"]).size().unstack()
+    covered = n_samples.dropna().index
+    both = df.set_index(CASE).loc[df.set_index(CASE).index.isin(covered)].reset_index()
+    say(f"\nCases recovered by every method: {len(covered)} of {len(cases_all)}.")
+
+    for label, sub in (("all cases", both), ("cases where the fault propagated", both[both.propagated])):
+        if sub.empty:
+            continue
+        say(f"\n== Methods, {label} ({sub[sub.method == 'none'].shape[0]}) ==")
+        say("recovered: state correct and required emails present. cost: re-executed tokens over a clean run's.")
+        say(fmt(method_table(sub)))
+
+    say("\n== Cost by where the fault entered (propagated cases) ==")
+    say(fmt(per_case(both[both.propagated], ["cost"]).pivot_table(index="method", columns="stage", values="cost")
+            .reindex(methods)))
+    say("\n== Recovered, by fault family (all cases) ==")
+    rec = per_case(df.assign(recovered=df.recovered.astype(float), family=df.family), ["recovered"]) \
+        .merge(df[CASE + ["family"]].drop_duplicates(), on=CASE)
+    say(fmt(rec.pivot_table(index="method", columns="family", values="recovered").reindex(methods)))
+    say("\n== Recovered, by fault class (propagated cases) ==")
+    cls = per_case(both[both.propagated].assign(recovered=both.recovered.astype(float)), ["recovered", "cost"]) \
+        .merge(both[CASE + ["fault_class"]].drop_duplicates(), on=CASE)
+    say(fmt(cls.pivot_table(index="method", columns="fault_class", values=["recovered", "cost"]).reindex(methods)))
+
+    prop = per_case(both[both.propagated].assign(recovered=both.recovered.astype(float)), RATES + MEANS)
+    pairs = [("delta", None), ("delta", "restart"), ("delta", "memo"), ("delta", "message"), ("memo", "message"),
+             ("fact", "delta")]
+    say("\n== Intervals (propagated cases; 95%, resampling tasks; differences paired by case) ==")
+    for value in ("cost", "recovered", "refunds", "emails_sent"):
+        for a, b in pairs:
+            if a in methods and (b is None or b in methods):
+                m, lo, hi = bootstrap(prop, value, a, b)
+                say(f"  {value:12s} {a}{' - ' + b if b else '':12s}: {m:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+
+    if df["sample"].nunique() > 1:
+        say("\n== Between samples (propagated cases): each sample's mean ==")
+        s = both[both.propagated & (both.method != "none")].assign(recovered=lambda d: d.recovered.astype(float))
+        say(fmt(s.pivot_table(index="method", columns="sample", values=["recovered", "cost"]).reindex(
+            [m for m in methods if m != "none"])))
+
+    none = df[df.method == "none"]
+    say("\n== What cannot be undone ==")
+    say(f"Faulty runs that sent a wrong email before recovery: {int((none.bad_emails > 0).sum())} of {len(none)} "
+        f"({int(none.bad_emails.sum())} emails). No method recalls them.")
+    for m in methods:
+        sub = df[df.method == m]
+        if m in ("none", "verify") or sub.empty:
+            continue
+        say(f"  {m:18s} wrong emails left {sub.bad_emails.mean():.3f}/run, sent by recovery itself "
+            f"{sub.bad_emails_new.mean():.3f}, not in its report {sub.bad_emails_unreported.mean():.3f}; "
+            f"unauthorized payment left in {int((sub.unauthorized_payments > 0).sum())} recoveries")
+
+    say("\n== Bookkeeping per faulty run (bytes) ==")
+    book = none[[c for c in none.columns if c.endswith("_bytes") or c in ("journal_versions", "journal_entries")]]
+    say(fmt(book.describe().loc[["mean", "min", "max"]], 0))
+    replay = df[(df.method != "none") & (df.model_s == 0)]
+    if not replay.empty and "engine_s" in replay.columns:
+        say(f"Engine time when every call is answered from the cache (no model latency): median "
+            f"{1000 * replay.engine_s.median():.1f} ms, max {1000 * replay.engine_s.max():.1f} ms per recovery.")
+
+    if "verify" in methods:
+        v = df[df.method == "verify"]
+        say("\n== Always-verify ==")
+        say(fmt(v.groupby("family")[["verify_detected", "recovered", "cost", "rerun_units", "verify_flagged_other"]]
+                .mean(numeric_only=True)))
+        clean = [c for t in meta["tasks"] for c in t.get("clean_verify", [])]
+        if clean:
+            say(f"On {len(clean)} clean runs: extra tokens {np.mean([c['cost'] for c in clean]):.2f}x, outputs flagged "
+                f"{sum(c['verify_flagged_other'] for c in clean)} of {sum(c['verify_checked'] for c in clean)}, "
+                f"task success {sum(c['success'] for c in clean)} of {len(clean)}.")
+
+    patches = []
+    for path in sorted((out / "traces").glob("*/recoveries.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            if r["method"] == "delta" and r["patch"] is not None:
+                plan = next(u for u in r["units"] if u["unit"] == "plan")
+                patches.append({"task_id": path.parent.name, "fault": r["fault"], "sample": r["sample"],
+                                "replaced": len(r["patch"]["replace"]), "removed": len(r["patch"]["remove"]),
+                                "plan_tokens": plan["tokens"]})
+    if patches:
+        p = pd.DataFrame(patches)
+        say("\n== Plan patches (delta) ==")
+        say(f"{len(p)} patches: steps replaced or added {p.replaced.mean():.2f} (max {p.replaced.max()}), removed "
+            f"{p.removed.mean():.2f}; empty patches {int(((p.replaced + p.removed) == 0).sum())}; planner tokens "
+            f"per patch {p.plan_tokens.mean():.0f}.")
+        fresh = df[(df.method == "memo") & df.replanned]
+        if not fresh.empty:
+            say(f"A fresh re-plan (memo) costs {fresh.plan_tokens.mean():.0f} planner tokens.")
+
+    text = "\n".join(lines) + "\n"
+    (out / "analysis.txt").write_text(text, encoding="utf-8")
+    method_table(both).to_csv(out / "method_table.csv")
+    print(text)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    main(sys.argv[1])
