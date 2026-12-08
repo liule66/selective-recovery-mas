@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -235,6 +236,13 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             wrong_runs = set(map(tuple, none[none.bad_emails > 0][CASE].values))
             silent = set(map(tuple, mine[mine.bad_emails_unreported > 0][CASE].values))
             m.put(f"{q}UnreportedRuns", some(len(silent & wrong_runs)) + " of them")
+
+    # How far a method's mean moves between samples, at most over the methods (Table 1's spread).
+    per_sample = (df[df.method != "none"].assign(recovered=df.recovered.astype(float))
+                  .groupby(["method", "sample"])[["recovered", "cost"]].mean())
+    moves = per_sample.groupby(level="method").agg(lambda x: x.max() - x.min())
+    m.put(f"{p}MaxRecoveredSpread", num(100 * moves.recovered.max(), 1))
+    m.put(f"{p}MaxCostSpread", num(moves.cost.max()))
 
     cases = per_case(df.assign(recovered=df.recovered.astype(float)),
                      ["recovered", "cost", "cost_price", "refunds", "emails_sent", "emails_again", "model_s"])
@@ -550,6 +558,9 @@ def main() -> None:
         m.put("ColdStartupMs", num(c["median_startup_ms"], 0))
         m.put("ColdSteadyMs", num(c["median_steady_ms"], 1))
         m.put("ColdRuns", len(c["runs"]))
+        for key, name in (("cold_ms", "ColdIqrMs"), ("startup_ms", "ColdStartupIqrMs")):
+            q1, _, q3 = statistics.quantiles([r[key] for r in c["runs"]], n=4)
+            m.put(name, f"{q1:,.0f}--{q3:,.0f}")
         m.put("ColdSame", c["same_as_recorded"])
         m.claim("phase2_cold_bench was recorded from a committed working tree", not c.get("working_tree_dirty"))
 

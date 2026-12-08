@@ -314,7 +314,9 @@ Patch & \HeldPatchRecovered & \HeldPatchCost & \HeldPatchUnits & \HeldPatchRefun
 \caption{Recovery of the same faulty runs by every method, per recovery. \emph{Correct}: payments,
 stored values and files match the reference and every required email exists. \emph{Cost}:
 re-executed tokens over a clean run's (for always-verify, the tokens it adds to the run).
-\emph{again}: emails sent to a recipient who already had a correct one. $^\dagger$Finer oracle.}
+\emph{again}: emails sent to a recipient who already had a correct one. $^\dagger$Finer oracle.
+Between samples a method's \emph{Correct} moves by at most \HeldMaxRecoveredSpread{} points and
+its cost by at most \HeldMaxCostSpread.}
 \label{tab:main}
 \end{table*}
 On the held-out task instances (Table~\ref{tab:main}) delta recovery ends in the reference state in \HeldDeltaRecoveredOf{} recoveries, at \HeldDeltaCost{} of a clean run's tokens where full restart needs
@@ -459,8 +461,8 @@ recording both adds \TrackAddedMs\,ms to a run (\TrackAddedUsPerUnit\,\textmu s 
 over the development tasks), next to tens of seconds of model time. With every model call
 answered from the cache, the engine recovers a stored run in \ColdSteadyMs\,ms in a running process
 (median of \ColdRuns{} runs). Started on its own (\code{python -m srmas.recovery RUN.json}, which
-prints the report), a recovery takes \ColdMs\,ms, and starting Python and loading the model client's library
-alone take \ColdStartupMs\,ms. It reaches the recorded result in \ColdSame{} of the \ColdRuns{} runs.
+prints the report), a recovery takes \ColdMs\,ms (quartiles \ColdIqrMs), and starting Python and loading the model
+client's library alone take \ColdStartupMs\,ms (\ColdStartupIqrMs). It reaches the recorded result in \ColdSame{} of the \ColdRuns{} runs.
 
 \para{Checking the engine.} A generator draws random tasks whose steps read and write each other's
 keys, pay and send email; faults; re-plans that reword, reorder, add and drop steps; and outside
