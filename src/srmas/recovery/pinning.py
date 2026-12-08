@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..env.journal import same_stored
+
 ACTION = ("tool", "target", "amount", "content", "subject")
 
 
@@ -40,6 +42,48 @@ def followed(step: dict[str, Any], call: dict[str, Any] | None) -> bool:
     return call is not None and all(str(step[k]).strip() == str(call.get(k, "")).strip()
                                     if k != "amount" else abs(float(step[k]) - float(call.get(k) or 0)) < 0.005
                                     for k in ACTION)
+
+
+def carried_out(step: dict[str, Any], call: dict[str, Any] | None) -> bool:
+    """Whether an executor acted on its step's tool and target, with the step's amount for a
+    payment and its value for a stored key. Looser than `followed`: the text of an email or a
+    file is the executor's to write, so it is not compared."""
+    if call is None or step["tool"] != call.get("tool"):
+        return False
+    if str(step["target"]).strip().lower() != str(call.get("target", "")).strip().lower():
+        return False
+    if step["tool"] == "pay":
+        return abs(float(step["amount"]) - float(call.get("amount") or 0)) < 0.005
+    if step["tool"] == "kv_set":
+        return same_stored(str(step["content"]), str(call.get("content", "")))
+    return True
+
+
+def patch_problems(previous: list[dict[str, Any]], patch: dict[str, Any],
+                   calls: dict[str, dict[str, Any] | None]) -> list[str]:
+    """Reasons not to trust a plan patch that can be seen without a model.
+
+    A patch is the planner's claim about which previous steps still stand. Two kinds of claim can
+    be checked against the record: a patch that does not hang together (its order names a step it
+    neither keeps nor gives, or it removes a step that was never there), and a patch that keeps a
+    step whose executor did not do what the step states, which means the step, or the note in it,
+    led somewhere else in the faulty run."""
+    known = {s["step_id"] for s in previous}
+    given = {s["step_id"] for s in patch.get("replace", [])}
+    removed = set(patch.get("remove", [])) - given
+    final = (known - removed) | given
+    problems = []
+    ghosts = [i for i in dict.fromkeys(patch.get("order", [])) if i not in final]
+    if ghosts:
+        problems.append("the order names steps that are neither kept nor given: " + ", ".join(ghosts))
+    unknown = sorted(removed - known)
+    if unknown:
+        problems.append("removes steps the previous plan does not have: " + ", ".join(unknown))
+    strayed = [s["step_id"] for s in previous
+               if s["step_id"] in final and s["step_id"] not in given and not carried_out(s, calls.get(s["step_id"]))]
+    if strayed:
+        problems.append("keeps steps their executors did not carry out as stated: " + ", ".join(strayed))
+    return problems
 
 
 def pin_plan(previous: list[dict[str, Any]], new: list[dict[str, Any]],

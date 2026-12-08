@@ -22,11 +22,12 @@ import numpy as np
 import pandas as pd
 
 CASE = ["task_id", "stage", "ftype", "fault_seed"]
-ORDER = ["none", "verify", "restart", "suffix", "stage", "message", "fact", "fact-unit", "memo", "delta",
-         "delta-naive", "restart+reconcile", "message+reconcile", "fact+reconcile"]
+ORDER = ["none", "verify", "restart", "suffix", "stage", "message", "fact", "fact-unit", "memo", "delta", "patch",
+         "patch-unchecked", "delta-naive", "restart+reconcile", "message+reconcile", "fact+reconcile"]
 RATES = ["recovered", "state_ok", "success", "unauthorized"]
-MEANS = ["cost", "rerun_units", "refunds", "emails_sent", "emails_duplicate", "reused_wrong",
-         "bad_emails", "bad_emails_new", "bad_emails_unreported", "model_s", "diverged_units"]
+MEANS = ["cost", "cost_price", "rerun_units", "rerun_stages", "refunds", "emails_sent", "emails_duplicate",
+         "reused_wrong", "bad_emails", "bad_emails_new", "bad_emails_unreported", "model_s", "diverged_units"]
+BUDGETS = (0.25, 0.5, 0.75, 1.0)
 
 
 def family(df: pd.DataFrame) -> pd.Series:
@@ -107,6 +108,14 @@ def main(directory: str) -> None:
         say("recovered: state correct and required emails present. cost: re-executed tokens over a clean run's.")
         say(fmt(method_table(sub)))
 
+    # The same budget for every method: a recovery counts only if it is correct and its
+    # re-execution cost no more than the budget, as a share of a clean run's tokens.
+    say("\n== Correct within a budget (all cases; budget in clean-run tokens) ==")
+    within = both[both.method != "none"].assign(**{
+        f"<= {b:g}": (both.recovered.astype(bool) & (both.cost <= b)).astype(float) for b in BUDGETS})
+    cols = [f"<= {b:g}" for b in BUDGETS]
+    say(fmt(per_case(within, cols).groupby("method")[cols].mean().reindex([m for m in methods if m != "none"])))
+
     say("\n== Cost by where the fault entered (propagated cases) ==")
     say(fmt(per_case(both[both.propagated], ["cost"]).pivot_table(index="method", columns="stage", values="cost")
             .reindex(methods)))
@@ -121,7 +130,7 @@ def main(directory: str) -> None:
 
     prop = per_case(both[both.propagated].assign(recovered=both.recovered.astype(float)), RATES + MEANS)
     pairs = [("delta", None), ("delta", "restart"), ("delta", "memo"), ("delta", "message"), ("memo", "message"),
-             ("fact", "delta")]
+             ("patch", "delta"), ("fact", "delta")]
     say("\n== Intervals (propagated cases; 95%, resampling tasks; differences paired by case) ==")
     for value in ("cost", "recovered", "refunds", "emails_sent"):
         for a, b in pairs:
@@ -170,20 +179,24 @@ def main(directory: str) -> None:
     for path in sorted((out / "traces").glob("*/recoveries.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
-            if r["method"] == "delta" and r["patch"] is not None:
+            if r["method"] in ("patch", "patch-unchecked") and r["patch"] is not None:
                 plan = next(u for u in r["units"] if u["unit"] == "plan")
-                patches.append({"task_id": path.parent.name, "fault": r["fault"], "sample": r["sample"],
-                                "replaced": len(r["patch"]["replace"]), "removed": len(r["patch"]["remove"]),
-                                "plan_tokens": plan["tokens"]})
+                patches.append({"method": r["method"], "task_id": path.parent.name, "fault": r["fault"],
+                                "sample": r["sample"], "replaced": len(r["patch"]["replace"]),
+                                "removed": len(r["patch"]["remove"]), "set_aside": bool(r["patch"].get("set_aside")),
+                                "plan_tokens": plan["tokens"], "plan_tokens_out": plan.get("tokens_out", 0)})
     if patches:
         p = pd.DataFrame(patches)
-        say("\n== Plan patches (delta) ==")
-        say(f"{len(p)} patches: steps replaced or added {p.replaced.mean():.2f} (max {p.replaced.max()}), removed "
-            f"{p.removed.mean():.2f}; empty patches {int(((p.replaced + p.removed) == 0).sum())}; planner tokens "
-            f"per patch {p.plan_tokens.mean():.0f}.")
-        fresh = df[(df.method == "memo") & df.replanned]
+        say("\n== Plan patches ==")
+        for name, g in p.groupby("method"):
+            say(f"{name}: {len(g)} patches; steps replaced or added {g.replaced.mean():.2f} (max {g.replaced.max()}), "
+                f"removed {g.removed.mean():.2f}; empty {int(((g.replaced + g.removed) == 0).sum())}; set aside for a "
+                f"fresh plan {int(g.set_aside.sum())}; planner tokens {g.plan_tokens.mean():.0f}, of them generated "
+                f"{g.plan_tokens_out.mean():.0f}.")
+        fresh = df[(df.method == "delta") & df.replanned]
         if not fresh.empty:
-            say(f"A fresh re-plan (memo) costs {fresh.plan_tokens.mean():.0f} planner tokens.")
+            say(f"A fresh re-plan (delta) takes {fresh.plan_tokens.mean():.0f} planner tokens, of them generated "
+                f"{fresh.plan_tokens_out.mean():.0f}.")
 
     text = "\n".join(lines) + "\n"
     (out / "analysis.txt").write_text(text, encoding="utf-8")

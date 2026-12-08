@@ -42,7 +42,7 @@ from srmas.tasks.templates import make_suite  # noqa: E402
 from srmas.trace.deps import GRANULARITIES, bookkeeping  # noqa: E402
 from srmas.workflow.runner import RunResult, run_workflow  # noqa: E402
 
-DEFAULT_METHODS = "restart,suffix,message,fact,memo,delta"
+DEFAULT_METHODS = "restart,suffix,message,fact,memo,delta,patch"
 # List prices in USD per million input / output tokens, for the spend cap (--cap-usd).
 # Claude Haiku 5.5, prompts up to 100K tokens, as published 2026-11.
 PRICES = {"haiku": (0.10, 0.50)}

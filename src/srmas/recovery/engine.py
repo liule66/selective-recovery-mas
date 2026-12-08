@@ -23,9 +23,14 @@ What a method decides:
              changed   the faulty unit, and any unit whose input fingerprint differs from the
                        one recorded when it ran
   replan   how the planner is re-executed: a fresh plan, or a patch against the previous plan
-           that keeps unaffected steps verbatim.
+           that keeps unaffected steps verbatim. A patch that does not hold up against the record
+           (`pinning.patch_problems`) is set aside for a fresh plan.
   pin      after a re-plan, replace every step that repeats a previous step's action by that
            previous step (`pinning.py`), so that a restated step does not count as changed.
+
+Two methods carry the mechanism. *Delta recovery* re-executes what changed, re-plans afresh and
+pins the new plan to the old. *Patch* asks the planner for a patch instead: fewer generated
+tokens and less time, at the price of trusting the planner's word on what still stands.
   effects  naive: withdraw the old effect of every re-executed step and apply the new call.
            reconcile: keep an effect the new call would only repeat.
 
@@ -50,7 +55,7 @@ from ..trace.deps import predict, predict_fact_unit_oracle
 from ..trace.trace import Node, Trace, facts_from_records, value_matched
 from ..workflow.runner import RunResult, _clean_call, _clean_records, _clean_steps, _order
 from .effects import same_effect, vocabulary
-from .pinning import pin_plan
+from .pinning import patch_problems, pin_plan
 
 TAG = "rec/"  # actor prefix for everything the recovery pass does
 
@@ -63,6 +68,7 @@ class Method:
     effects: str = "naive"  # naive | reconcile
     oracle: str = "unit"  # unit: told the faulty unit; subunit: also which facts or steps in it
     pin: bool = False  # pin a re-plan to the plan it replaces
+    check: bool = True  # set a patch aside for a fresh plan when it does not hold up
 
 
 METHODS = {m.name: m for m in (
@@ -72,11 +78,11 @@ METHODS = {m.name: m for m in (
     Method("message", "message"),
     Method("fact", "fact", oracle="subunit"),
     Method("memo", "changed", effects="reconcile"),
-    Method("delta", "changed", replan="repair", effects="reconcile"),
-    # ablations: one component of delta removed, or added to a baseline
-    Method("memo+pin", "changed", effects="reconcile", pin=True),
-    Method("delta+pin", "changed", replan="repair", effects="reconcile", pin=True),
-    Method("delta-naive", "changed", replan="repair"),
+    Method("delta", "changed", effects="reconcile", pin=True),
+    Method("patch", "changed", replan="repair", effects="reconcile", pin=True),
+    # ablations: one component removed, or added to a baseline
+    Method("patch-unchecked", "changed", replan="repair", effects="reconcile", check=False),
+    Method("delta-naive", "changed", pin=True),
     Method("restart+reconcile", "all", effects="reconcile"),
     Method("message+reconcile", "message", effects="reconcile"),
     Method("fact+reconcile", "fact", effects="reconcile", oracle="subunit"),
@@ -279,20 +285,32 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
         prev = old.nodes.get("plan")
         rerun, why = must("plan" if prev else None, inputs)
         if rerun:
+            did = {u.split(":", 1)[1]: (None if old.nodes[u].error else old.nodes[u].output) for u in old_execs}
+            set_aside = None  # a patch that was asked for, paid for and not used
+            steps = None
             if method.replan == "repair" and prev is not None and prev.output:
                 res = agents.repair_plan(llm, task, facts, prev.output, fact_delta(old.facts, facts))
                 rec.patch = {"replace": _clean_steps({"steps": res.data.get("replace", [])}),
                              "remove": [str(x) for x in res.data.get("remove", [])],
                              "order": [str(x) for x in res.data.get("order", [])]}
-                steps = agents.apply_patch(prev.output, rec.patch)
-            else:
+                problems = patch_problems(prev.output, rec.patch, did) if method.check else []
+                if problems:
+                    rec.patch["set_aside"] = problems
+                    set_aside = res
+                else:
+                    steps = agents.apply_patch(prev.output, rec.patch)
+            if steps is None:
                 res = agents.plan(llm, task, facts)
                 steps = _clean_steps(res.data)
             if method.pin and prev is not None and prev.output:
-                did = {u.split(":", 1)[1]: (None if old.nodes[u].error else old.nodes[u].output) for u in old_execs}
                 steps, rec.pinned = pin_plan(prev.output, steps, did)
             node = Node("plan", "plan", trace.units("research"), steps, inputs=inputs)
-            rec.units.append(UnitRecord("plan", "plan" if prev else None, "rerun", why, **spent(node, res)))
+            cost = spent(node, res)
+            if set_aside is not None:
+                cost["tokens"] += set_aside.input_tokens + set_aside.output_tokens
+                cost["tokens_out"] += set_aside.output_tokens
+                cost["model_s"] += set_aside.model_s
+            rec.units.append(UnitRecord("plan", "plan" if prev else None, "rerun", why, **cost))
         else:
             steps = prev.output
             node = Node("plan", "plan", trace.units("research"), steps, inputs=inputs, cached=True)
@@ -485,6 +503,7 @@ def summarize(task: Task, rec: Recovery, faulty: RunResult) -> dict[str, Any]:
         "plan_tokens": sum(u.tokens for u in ran if u.unit == "plan"),
         "plan_tokens_out": sum(u.tokens_out for u in ran if u.unit == "plan"),
         "pinned_steps": rec.pinned,
+        "patch_set_aside": bool(rec.patch and rec.patch.get("set_aside")),
         "model_s": sum(u.model_s for u in ran),
         "refunds": len(rec.refunds),
         "emails_sent": len(sent),

@@ -1,7 +1,7 @@
 """A re-plan pinned to the plan it replaces keeps what it repeats, verbatim, where the previous
 step's executor did what the step said."""
 
-from srmas.recovery.pinning import followed, pin_plan, same_action
+from srmas.recovery.pinning import carried_out, followed, patch_problems, pin_plan, same_action
 from srmas.tasks.base import step
 
 
@@ -73,3 +73,30 @@ def test_a_step_whose_executor_did_something_else_is_not_pinned():
     assert n == 2 and pinned[0] is not old[0] and pinned[0]["instruction"] == ""
     calls["s2"] = None  # a step whose executor made no call cannot be pinned either
     assert pin_plan(old, plan(), calls)[1] == 1
+
+
+def test_a_patch_is_checked_against_what_it_claims_and_what_the_executors_did():
+    old = plan()
+    calls = as_planned(old)
+    good = {"replace": [step("s1", "pay", "ACCT-A-1", 12, "memo")], "remove": [], "order": ["s1", "s2", "s3"]}
+    assert patch_problems(old, good, calls) == []
+    ghost = dict(good, order=["s1", "s2", "s3", "s4"])
+    assert patch_problems(old, ghost, calls) == ["the order names steps that are neither kept nor given: s4"]
+    assert patch_problems(old, dict(good, remove=["s7"]), calls) == ["removes steps the previous plan does not have: s7"]
+    # the executor of s1 held the payment; a patch that keeps s1 keeps whatever made it do that
+    calls["s1"] = {"tool": "kv_set", "target": "hold/s1", "amount": 0.0, "content": "HOLD", "subject": ""}
+    empty = {"replace": [], "remove": [], "order": ["s1", "s2", "s3"]}
+    assert patch_problems(old, empty, calls) == ["keeps steps their executors did not carry out as stated: s1"]
+    assert patch_problems(old, good, calls) == []  # replacing the step answers it
+
+
+def test_an_email_s_wording_is_the_executor_s_and_does_not_count_against_it():
+    mail = step("s3", "send_email", "A@b.example", content="Total {kv:total}", subject="Total")
+    sent = {"tool": "send_email", "target": "a@b.example", "amount": 0.0, "content": "Total 10.00 USD", "subject": "Total"}
+    assert carried_out(mail, sent) and not followed(mail, sent)
+    pay = step("s1", "pay", "ACCT-A-1", 10, "memo")
+    assert carried_out(pay, {"tool": "pay", "target": "ACCT-A-1", "amount": 10.0, "content": "other memo"})
+    assert not carried_out(pay, {"tool": "pay", "target": "ACCT-A-1", "amount": 11.0, "content": "memo"})
+    assert not carried_out(pay, None)
+    kv = step("s2", "kv_set", "total", content="10")
+    assert carried_out(kv, {"tool": "kv_set", "target": "total", "content": "10.00"})

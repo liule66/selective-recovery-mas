@@ -11,14 +11,15 @@
 #   drift           recovery after outside actors have written: snapshot against write log
 #   restore_bench   write-log restore against whole-database snapshot, by database size
 #
-# Delta recovery asks the planner for a patch, a prompt Phase 1 never issued, so its rows in
-# the first two are recorded as cache_miss; they come from the live runs (run_phase2_live.sh).
+# The patch method asks the planner for a patch, a prompt Phase 1 never issued, so its rows are
+# recorded as cache_miss here, and so are the recoveries that re-execute a pinned step with new
+# facts; they come from the live runs (run_phase2_live.sh).
 # Keep the output directory outside the repository so each run records a clean working tree.
 set -u
 cd "$(dirname "$0")/.."
 OUT=${1:?usage: run_phase2_offline.sh /absolute/output/dir}
 FIRST=results/phase1_haiku_revised/response_cache
-METHODS=restart,suffix,stage,message,fact,fact-unit,memo,delta,restart+reconcile,message+reconcile,fact+reconcile
+METHODS=restart,suffix,stage,message,fact,fact-unit,memo,delta,patch,restart+reconcile,message+reconcile,fact+reconcile
 failed=0
 
 step() {  # name, then the command
@@ -37,7 +38,7 @@ step deterministic python experiments/run_phase2.py --llm haiku --cache-only --c
     --deterministic --shared-state --methods "$METHODS" --workers 8 --out "$OUT/deterministic"
 step borrowed python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" \
     --resample-from results/phase1_haiku_repeat1/response_cache,results/phase1_haiku_repeat2/response_cache \
-    --methods restart,suffix,message,fact,memo --workers 8 --out "$OUT/borrowed"
+    --methods restart,suffix,message,fact,memo,delta --workers 8 --out "$OUT/borrowed"
 step drift python experiments/run_drift.py --llm haiku --cache-only --cache-dir "$OUT/dev_cache" --out "$OUT/drift"
 step restore_bench python experiments/bench_restore.py --sizes 100,1000,10000,100000,1000000 --out "$OUT/restore_bench"
 for d in deterministic borrowed; do

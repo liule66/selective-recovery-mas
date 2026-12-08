@@ -21,7 +21,7 @@ OUT=${1:?usage: run_phase2_live.sh /absolute/output/dir}
 LLM=${LLM:-haiku}
 CAP_USD=${CAP_USD:-4}
 WORKERS=${WORKERS:-8}
-METHODS=${METHODS:-restart,suffix,message,fact,memo,delta}
+METHODS=${METHODS:-restart,suffix,message,fact,memo,delta,patch,patch-unchecked,delta-naive,restart+reconcile}
 FAULTS="--shared-state --timeouts --source-faults"
 CAP=()
 [ "$LLM" = haiku ] && CAP=(--cap-usd "$CAP_USD")

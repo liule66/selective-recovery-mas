@@ -34,7 +34,7 @@ CONTEXT, LIGHT_BLUE = "#c3c2b7", "#9ec5f4"
 INK, INK2, MUTED, GRID, AXIS = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 CASE = ["task_id", "stage", "ftype", "fault_seed"]
 NAMES = {"restart": "Full restart", "suffix": "Suffix replay", "message": "Message closure",
-         "fact": "Fact closure", "memo": "Memoized replay", "delta": "Delta recovery"}
+         "fact": "Fact closure", "memo": "Memoized replay", "delta": "Delta recovery", "patch": "Patch"}
 OURS = "delta"
 
 plt.rcParams.update({
@@ -154,7 +154,7 @@ def fig_restore(bench: Path, out: Path) -> None:
 def fig_resample(live: Path, deterministic: Path, out: Path) -> None:
     """Before and after per method: the same recoveries when a re-executed call repeats the
     recorded answer and when it is sampled again."""
-    methods = ["message", "memo", "delta"]
+    methods = ["message", "memo", "delta", "patch"]
     data = {}
     for label, path in (("repeats", deterministic), ("resampled", live)):
         df = pd.read_csv(path / "recovery.csv")

@@ -101,7 +101,7 @@ def main() -> None:
     args = ap.parse_args()
     root, m = Path(args.results), Macros()
     names = {"restart": "Restart", "suffix": "Suffix", "message": "Message", "fact": "Fact", "memo": "Memo",
-             "delta": "Delta"}
+             "delta": "Delta", "patch": "Patch"}
 
     # ---- code size and tests
     repo = Path(__file__).resolve().parents[1]
@@ -118,7 +118,7 @@ def main() -> None:
 
     # Delta recovery's patch prompt was never issued in Phase 1, so the two replays of Phase 1
     # responses cover it only where the planner is not re-run; it is reported from the live runs.
-    replayed = {k: v for k, v in names.items() if k != "delta"}
+    replayed = {k: v for k, v in names.items() if k not in ("delta", "patch")}
     det = root / "phase2_dev_deterministic"
     if (det / "recovery.csv").exists():
         recovery_macros(m, det, "Det", replayed)

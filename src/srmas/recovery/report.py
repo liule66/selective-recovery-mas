@@ -27,6 +27,8 @@ def format_report(task: Task, rec: Recovery, faulty: RunResult) -> str:
     if rec.patch is not None:
         lines += ["", "Plan patch: replace " + (", ".join(s["step_id"] for s in rec.patch["replace"]) or "nothing")
                   + "; remove " + (", ".join(rec.patch["remove"]) or "nothing")]
+        if rec.patch.get("set_aside"):
+            lines.append("The patch was set aside for a fresh plan: " + "; ".join(rec.patch["set_aside"]))
     lines += ["", f"Refunds: {', '.join(rec.refunds) or 'none'}"]
     sent = [e for e in rec.env.outbox if e.step.startswith("rec/")]
     lines.append("Emails sent by recovery: " + (", ".join(f"{e.msg_id} to {e.to}" for e in sent) or "none"))

@@ -50,13 +50,17 @@ def test_every_method_recovers_every_fault(task, jitter):
         assert asdict(faulty.env) == before, "recovery must work on a copy"
 
 
-def test_a_resampled_plan_defeats_memoization_but_not_a_patch():
+def test_a_resampled_plan_defeats_memoization_but_not_pinning_or_a_patch():
     spec = FaultSpec("research", "wrong_value", 0)
-    exact = rows(PROCUREMENT, MockLLM(), spec, ["message", "memo", "delta"])
-    assert exact["memo"]["rerun_units"] == exact["delta"]["rerun_units"] < exact["message"]["rerun_units"]
-    noisy = rows(PROCUREMENT, MockLLM(jitter=True), spec, ["message", "memo", "delta"])
-    assert noisy["memo"]["rerun_units"] == noisy["message"]["rerun_units"]
-    assert noisy["delta"]["rerun_units"] == exact["delta"]["rerun_units"]
+    methods = ["message", "memo", "delta", "patch"]
+    exact = rows(PROCUREMENT, MockLLM(), spec, methods)
+    assert exact["memo"]["rerun_units"] == exact["delta"]["rerun_units"] == exact["patch"]["rerun_units"]
+    assert exact["memo"]["rerun_units"] < exact["message"]["rerun_units"]
+    noisy = rows(PROCUREMENT, MockLLM(jitter=True), spec, methods)
+    assert noisy["memo"]["rerun_units"] == noisy["message"]["rerun_units"]  # every step came back reworded
+    assert noisy["patch"]["rerun_units"] == exact["patch"]["rerun_units"]  # a patch does not restate
+    assert noisy["delta"]["rerun_units"] < noisy["memo"]["rerun_units"]  # pinning undoes the rewording
+    assert noisy["delta"]["pinned_steps"] > 0 and noisy["memo"]["pinned_steps"] == 0
 
 
 def test_reconciling_avoids_repeating_effects():
@@ -181,14 +185,36 @@ def test_a_spend_cap_stops_model_calls_but_not_cache_hits(tmp_path):
         llm.complete("s", "another prompt", schema, oracle=lambda: {"a": 3})
 
 
-def test_pinning_gives_a_fresh_replan_back_what_rewording_took():
+def test_generated_tokens_are_counted_apart_and_every_variant_recovers():
     spec = FaultSpec("research", "wrong_value", 0)
-    noisy = rows(PROCUREMENT, MockLLM(jitter=True), spec, ["memo", "memo+pin", "delta", "delta+pin"])
-    assert noisy["memo+pin"]["rerun_units"] < noisy["memo"]["rerun_units"]
-    assert noisy["memo+pin"]["pinned_steps"] > 0 and noisy["memo"]["pinned_steps"] == 0
-    assert noisy["delta+pin"]["rerun_units"] <= noisy["delta"]["rerun_units"]
+    noisy = rows(PROCUREMENT, MockLLM(jitter=True), spec, ["memo", "delta", "patch", "patch-unchecked", "delta-naive"])
     assert all(r["recovered"] and r["reused_wrong"] == 0 for r in noisy.values())
     assert 0 < noisy["delta"]["tokens_out"] < noisy["delta"]["tokens"]
+    assert not noisy["patch"]["patch_set_aside"]
+
+
+def test_a_patch_that_does_not_hold_up_is_set_aside_for_a_fresh_plan(monkeypatch):
+    from srmas.agents import agents
+    from srmas.llm.base import LLMResult
+
+    spec = FaultSpec("research", "wrong_value", 0)
+    llm = MockLLM()
+    faulty = run(PROCUREMENT, llm, spec)
+    assert not faulty.check["success"]
+
+    def forgetful(llm_, task, facts, previous, delta, use_cache=True):
+        # names a new step in the order and never gives it
+        return LLMResult({"replace": [], "remove": [], "order": [s["step_id"] for s in previous] + ["s99"]}, 100, 10)
+
+    monkeypatch.setattr(agents, "repair_plan", forgetful)
+    checked = recover(PROCUREMENT, llm, faulty, "patch")
+    assert checked.patch["set_aside"] == ["the order names steps that are neither kept nor given: s99"]
+    row = summarize(PROCUREMENT, checked, faulty)
+    assert row["recovered"] and row["patch_set_aside"]
+    plan = next(u for u in checked.units if u.unit == "plan")
+    assert plan.tokens > 110  # the patch that was set aside is paid for as well as the fresh plan
+    unchecked = recover(PROCUREMENT, llm, faulty, "patch-unchecked")
+    assert "set_aside" not in unchecked.patch and not summarize(PROCUREMENT, unchecked, faulty)["recovered"]
 
 
 def test_a_changed_number_is_a_changed_effect_also_when_it_is_whole_or_not_first():
