@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..tasks.base import Task, _contains, _kv_match
+from ..tasks.base import Task, _contains, _kv_match, email_meets
 
 
 def call_correct(task: Task, call: dict[str, Any]) -> bool:
@@ -28,8 +28,7 @@ def call_correct(task: Task, call: dict[str, Any]) -> bool:
         return target in exp.files and all(_contains(content, s) for s in exp.files[target])
     if tool == "send_email":
         text = str(call.get("subject", "")) + "\n" + content
-        return any(target.lower() == to.lower() and all(_contains(text, s) for s in subs)
-                   for to, subs in exp.emails)
+        return any(target.lower() == to.lower() and email_meets(text, subs) for to, subs in exp.emails)
     return False
 
 

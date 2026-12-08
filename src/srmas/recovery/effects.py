@@ -18,10 +18,12 @@ when they have the same recipient and the same sequence of:
                 resource both executors read, the words that are in one reading and not in the
                 other, whatever its length (`vocabulary`, `read_values`, `changed_words`);
 
-when they deny as often, each item of that data standing in a sentence that denies as often
-(`DENIAL`, the words that deny or take back: "not placed", "declined", "refunded"); and when,
-if both name a currency, they name the same ones. A greeting may differ, and so may "Purchase
-order confirmed" and "Order confirmed"; "on hold" where the other says a total may not.
+when they deny and put off as often, each item of that data standing in a sentence that does
+so as often (`DENIAL`, the checker's list of words that deny, take back or put off: "not
+placed", "declined", "refunded", "on hold", "pending"); and when, if both name a currency, they
+name the same ones. A greeting may differ, and so may "Purchase order confirmed" and "Order
+confirmed"; "Order with Apex Components is on hold" where the other says "Order placed with
+Apex Components" may not.
 
 Wording is left out because a model does not repeat it: two plans word the same message
 differently, and so do two executors of one plan. Counting the words of the step as data
@@ -35,9 +37,10 @@ against other names is another message, and so does the sentence a denial is in:
 not pay B" is not "did not pay A, paid B".
 
 What the comparison cannot see is a change carried by words that are in no fact, in no short
-state value and in no difference between two readings: "approved" against "pending", "two
-units" against "three units", "Monday" against "Friday", a city, or a currency that only one of
-the two emails names.
+state value, in no difference between two readings and not in the list: "approved" against
+"under review", "two units" against "three units", "Monday" against "Friday", a city, or a
+currency that only one of the two emails names. The checker uses the same list, so such a change
+escapes it too.
 """
 
 from __future__ import annotations
@@ -49,7 +52,7 @@ from functools import lru_cache
 from typing import Any, Iterable
 
 from ..env.journal import same_payment, same_stored
-from ..tasks.base import Fact, norm_num
+from ..tasks.base import HOLD_BACK, SENTENCE_END, Fact, norm_num
 
 # A number: digits with an optional decimal part, wherever they stand, signed when the minus is
 # not a hyphen inside a word, with its percent sign if it has one. Longer dotted runs (dates,
@@ -61,18 +64,22 @@ IDENTIFIER = (r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"  # email addresses
 WORD = r"[a-z][a-z']{2,}"
 
 
-# Words that deny, refuse or take back what the rest of a sentence says.
-DENIAL = (r"\b(?:not|no|never|none|nor|neither|cannot|without|unable|fail(?:ed|s|ure)?|declin(?:e|ed|es)"
-          r"|reject(?:ed|s)?|den(?:y|ied|ies)|cancel(?:s|ed|led|lation)?|refus(?:e|ed|es|al)|withheld"
-          r"|block(?:ed|s)?|void(?:ed)?|refund(?:ed|s)?|revers(?:e|ed|al)|revoked?|suspended)\b|n't\b")
+# Words that deny, refuse, take back or put off what the rest of a sentence says: the checker's list.
+DENIAL = HOLD_BACK
 CURRENCY = r"\b(?:USD|EUR|GBP|JPY|CNY|CAD|AUD|CHF)\b|[$€£¥]"
 SYMBOL = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY"}
 
 
 def _stem(word: str) -> str:
-    """One name for the forms of a denial: "declined" and "declines", "no" and "never"."""
+    """One name for the forms of a denial: "declined" and "declines", "no" and "never", "on hold"
+    and "held"."""
     word = word.lower()
-    return "not" if word in ("no", "n't", "never", "none", "nor", "neither", "cannot") else word[:5]
+    if word in ("no", "n't", "never", "none", "nor", "neither", "cannot"):
+        return "not"
+    for stem in ("hold", "held", "paus", "halt", "freez", "froze"):
+        if word.startswith(stem):
+            return {"held": "hold", "froze": "freez"}.get(stem, stem)
+    return word[:5]
 
 
 def tone(text: str) -> tuple[Counter, frozenset[str]]:
@@ -146,7 +153,7 @@ def mentions(text: str, vocab: set[str]) -> tuple[str, ...]:
 def said(text: str, vocab: set[str]) -> tuple[tuple[str, int], ...]:
     """The data of a text in order, each item with how many denials its sentence holds."""
     text = norm_num(text)
-    ends = [m.end() for m in re.finditer(r"[.!?;](?=\s)|\n", text)] + [len(text)]
+    ends = [m.end() for m in re.finditer(SENTENCE_END, text)] + [len(text)]
     denials = [m.start() for m in re.finditer(DENIAL, text, flags=re.IGNORECASE)]
     out = []
     for word, at in _scan(text, vocab):

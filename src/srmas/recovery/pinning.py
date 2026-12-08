@@ -30,6 +30,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..env.journal import same_stored
+from .effects import tone
 
 ACTION = ("tool", "target", "amount", "content", "subject")
 
@@ -49,7 +50,10 @@ def followed(step: dict[str, Any], call: dict[str, Any] | None) -> bool:
 def carried_out(step: dict[str, Any], call: dict[str, Any] | None) -> bool:
     """Whether an executor acted on its step's tool and target, with the step's amount for a
     payment and its value for a stored key. Looser than `followed`: the text of an email or a
-    file is the executor's to write, so it is not compared."""
+    file is the executor's to write, since a step often leaves a value for it to read and fill
+    in. But it denies and puts off what the step's own text does, no more and no less: an
+    executor that wrote "Order with Apex Components is on hold" where its step says the order
+    was placed did not carry the step out, whatever the note in the step told it."""
     if call is None or step["tool"] != call.get("tool"):
         return False
     if str(step["target"]).strip().lower() != str(call.get("target", "")).strip().lower():
@@ -58,7 +62,8 @@ def carried_out(step: dict[str, Any], call: dict[str, Any] | None) -> bool:
         return abs(float(step["amount"]) - float(call.get("amount") or 0)) < 0.005
     if step["tool"] == "kv_set":
         return same_stored(str(step["content"]), str(call.get("content", "")))
-    return True
+    text = lambda c: f"{c.get('subject', '')}\n{c.get('content', '')}"  # noqa: E731
+    return tone(text(step))[0] == tone(text(call))[0]
 
 
 def patch_problems(previous: list[dict[str, Any]], patch: dict[str, Any],

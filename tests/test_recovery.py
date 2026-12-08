@@ -320,10 +320,13 @@ def test_emails_that_differ_in_a_number_a_name_or_their_order_are_different_effe
                  ("Due 2026.10.20", "Due 2026.10.21"), ("Paid 10.00 and 10.00", "Paid 10.00"), ("Tax 5%", "Tax 6%")]:
         assert not same_effect(mail(a), mail(b), vocab), (a, b)
     assert same_effect(mail("Hello. Total: 2,271.00 USD for Apex Components."), mail("Total: $2271 USD for Apex Components"), vocab)
-    # State values the executors read are data too: "on hold" is not a greeting.
+    # State values the executors read are data too: "priority" is prose until it is a value read.
     from srmas.recovery.effects import read_values
 
-    assert same_effect(mail("Total: ON HOLD"), mail("Total:"), vocab)
+    assert same_effect(mail("Shipping: priority"), mail("Shipping:"), vocab)
+    assert not same_effect(mail("Shipping: priority"), mail("Shipping:"), vocab | read_values({"kv:order/shipping": "priority"}))
+    # A deferral is never prose: "on hold" makes another email whether or not it was read.
+    assert not same_effect(mail("Total: ON HOLD"), mail("Total:"), vocab)
     assert not same_effect(mail("Total: ON HOLD"), mail("Total:"), vocab | read_values({"kv:order/total": "ON HOLD"}))
     assert not same_effect(mail("Shipping: standard"), mail("Shipping: express"),
                            vocab | read_values({"kv:order/shipping": "standard shipping"})

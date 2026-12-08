@@ -41,10 +41,13 @@ class LLMResult:
     cached: bool = False
     refused: bool = False
     elapsed_s: float = 0.0
-    # Latency of the model call that produced this response. For a live call it equals
-    # elapsed_s; for a cache hit it is what was recorded then (0 if the record predates it).
+    # Latency of the model call that produced this response: the request that answered it, without
+    # the waits and failed attempts before it (a client that cannot tell sets the whole call). For
+    # a cache hit it is what was recorded then (0 if the record predates it).
     model_s: float = 0.0
     served_by: str = ""  # the model the endpoint says answered a live call (a name may be an alias)
+    retries: int = 0  # attempts the client repeated before this answer (rate limits, overload, errors)
+    attempt_s: float | None = None  # the answering request's own duration, when the client knows it
 
 
 @dataclass
@@ -55,6 +58,8 @@ class LLMStats:
     live_input_tokens: int = 0
     live_output_tokens: int = 0
     refusals: int = 0
+    retried_calls: int = 0  # live calls answered only after a retry; their waits are not model time
+    retries: int = 0
     served_by: dict[str, int] = field(default_factory=dict)  # model reported by the endpoint -> live calls
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -133,9 +138,12 @@ class LLM:
             raise SpendCapReached(f"model calls so far cost ${self.spent_usd():.2f}; the cap is ${self.cap_usd:.2f}")
 
         result = self._call(system, user, schema, oracle)
-        result.elapsed_s = result.model_s = time.perf_counter() - started
+        result.elapsed_s = time.perf_counter() - started
+        result.model_s = result.attempt_s if result.attempt_s is not None else result.elapsed_s
         with self.stats.lock:
             self.stats.live_calls += 1
+            self.stats.retried_calls += bool(result.retries)
+            self.stats.retries += result.retries
             self.stats.live_input_tokens += result.input_tokens
             self.stats.live_output_tokens += result.output_tokens
             self.stats.refusals += int(result.refused)
@@ -146,8 +154,9 @@ class LLM:
             tmp.write_text(json.dumps({
                 "data": result.data, "input_tokens": result.input_tokens,
                 "output_tokens": result.output_tokens, "refused": result.refused,
-                "elapsed_s": round(result.model_s, 4),
-            } | ({"served_by": result.served_by} if result.served_by else {})), encoding="utf-8")
+                "elapsed_s": round(result.model_s, 4), "wall_s": round(result.elapsed_s, 4),
+            } | ({"served_by": result.served_by} if result.served_by else {})
+              | ({"retries": result.retries} if result.retries else {})), encoding="utf-8")
             tmp.replace(path)
         return result
 
