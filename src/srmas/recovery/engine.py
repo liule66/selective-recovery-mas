@@ -47,14 +47,14 @@ from typing import Any
 from ..agents import agents
 from ..analysis.misses import call_correct
 from ..env.environment import TOOLS
-from ..env.journal import JournaledEnvironment
+from ..env.journal import JournaledEnvironment, is_external, same_stored
 from ..llm.base import LLM, LLMResult
 from ..tasks.base import Fact, Task, bad_emails, check
 from ..trace import fingerprint
 from ..trace.deps import predict, predict_fact_unit_oracle
 from ..trace.trace import Node, Trace, facts_from_records, value_matched
 from ..workflow.runner import RunResult, _clean_call, _clean_records, _clean_steps, _order
-from .effects import same_effect, vocabulary
+from .effects import same_effect, shown, vocabulary
 from .pinning import patch_problems, pin_plan
 
 TAG = "rec/"  # actor prefix for everything the recovery pass does
@@ -154,8 +154,10 @@ def pair_steps(steps: list[dict[str, Any]], old: Trace) -> dict[str, str]:
     """Which of the faulty run's executor units each step of the recovered plan takes over from.
 
     Identical steps pair first, so a changed step cannot take their partner; then steps that act
-    on the same target; then steps that kept their id and tool (a patch replaces a step in place,
-    possibly with a new target); last, what is left of the same tool, in order. A pairing decides
+    on the same target, those with the same subject and amount before the rest (two emails to
+    one recipient are told apart by their subjects); then steps that kept their id and tool (a
+    patch replaces a step in place, possibly with a new target); last, what is left of the same
+    tool, in order. A pairing decides
     what a re-executed call is reconciled against, not whether the final state is right: an
     unpaired old unit is undone as a dropped step and an unpaired new step is simply executed."""
     old_plan = old.nodes["plan"].output if "plan" in old.nodes else []
@@ -165,7 +167,10 @@ def pair_steps(steps: list[dict[str, Any]], old: Trace) -> dict[str, str]:
     keys = [
         lambda s, sid: (sid, sig(s)),
         lambda s, sid: sig(s),
+        lambda s, sid: (s["tool"], s["target"], s["subject"], s["amount"], s["content"]),
+        lambda s, sid: (s["tool"], s["target"], s["subject"], s["amount"]),
         lambda s, sid: (s["tool"], s["target"], s["content"]),
+        lambda s, sid: (s["tool"], s["target"], s["subject"]),
         lambda s, sid: (s["tool"], s["target"]),
         lambda s, sid: (s["tool"], sid),
         lambda s, sid: s["tool"],
@@ -241,14 +246,19 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
 
     fix = fix if fix is not None else old.origin.get("fix")
     old_execs = old.units("exec")
-    first_read = env.reads_of(old.nodes)  # the versions each unit saw when it first ran
-    first_ledger = env.ledger_seen(old.nodes)  # and the payments, for those that read the ledger
-    env.floor = min((e.seq for e in env.journal if e.actor in old.nodes), default=0)  # where the run began
+    # Recovery re-executes each step at the time it ran in the faulty run: a read sees the world
+    # as it was then (`JournaledEnvironment.view`). `clock` is that time as the walk proceeds. It
+    # never goes back, so a step the new plan moves, or one the faulty run did not have, reads at
+    # the time of the step before it.
+    read_at = env.read_times(old.nodes)
+    ran = env.spans(old.nodes)
+    env.floor = min((first for first, _ in ran.values()), default=env.seq)  # where the run began
+    clock = env.floor
     for res_name, value in (fix or {}).items():  # faults that re-execution does not remove
         # The correction replaces the version the faulty unit read. If an outside actor has
         # written the resource since, theirs stands and the difference is reported; the recovered
         # run reads the correction either way.
-        seen = first_read.get(origin, {}).get(res_name)
+        seen = env.reads_of([origin])[origin].get(res_name)
         faulty_version = env.version(res_name, seen) if seen else None
         env.recovery_write("oracle", res_name, value, base=faulty_version, on_conflict=on_conflict)
         if faulty_version is not None:  # whoever else read the faulty version was misled too
@@ -262,7 +272,8 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
         for src in task.sources:
             nid = f"research:{src.source_id}"
             doc = f"file:sources/{src.source_id}.md"
-            text = env.recovery_read(TAG + nid, doc, first_read.get(nid, {}).get(doc)) or ""
+            clock = max(clock, read_at.get(nid, {}).get(doc, 0))
+            text = env.recovery_read(TAG + nid, doc, clock) or ""
             inputs = fingerprint.research_inputs(src, text)
             prev = old.nodes.get(nid)
             rerun, why = must(nid if prev else None, inputs)
@@ -284,6 +295,7 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
         inputs = fingerprint.plan_inputs(task, facts)
         prev = old.nodes.get("plan")
         rerun, why = must("plan" if prev else None, inputs)
+        reworded: dict[str, dict[str, Any]] = {}  # pinned steps as the new plan words them
         if rerun:
             did = {u.split(":", 1)[1]: (None if old.nodes[u].error else old.nodes[u].output) for u in old_execs}
             set_aside = None  # a patch that was asked for, paid for and not used
@@ -303,7 +315,7 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
                 res = agents.plan(llm, task, facts)
                 steps = _clean_steps(res.data)
             if method.pin and prev is not None and prev.output:
-                steps, rec.pinned = pin_plan(prev.output, steps, did)
+                steps, rec.pinned, reworded = pin_plan(prev.output, steps, did)
             node = Node("plan", "plan", trace.units("research"), steps, inputs=inputs)
             cost = spent(node, res)
             if set_aside is not None:
@@ -317,35 +329,53 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
             rec.units.append(UnitRecord("plan", "plan", "reused", why))
         trace.add(node)
         old_steps = {s["step_id"]: s for s in (prev.output if prev else [])}
-        for s in steps:
+
+        def cites(s: dict[str, Any]) -> list[str]:
             cited = {f for f in s["uses_facts"] if f in by_id}
             cited |= set(value_matched(facts, s["target"], s["amount"], s["content"]))
-            if old_steps.get(s["step_id"]) == s:
+            was = old_steps.get(s["step_id"])
+            if was is not None and all(was[k] == s[k] for k in s if k != "depends_on"):
                 # An unchanged step keeps what it cited when it was planned: a fact whose value has
                 # since changed must still reach the executor, or the change would go unseen.
                 cited |= set(old.step_facts.get(s["step_id"], [])) & set(by_id)
-            trace.step_facts[s["step_id"]] = sorted(cited)
+            return sorted(cited)
+
+        for s in steps:
+            trace.step_facts[s["step_id"]] = cites(s)
         node.uses_facts = sorted({f for ids in trace.step_facts.values() for f in ids})
 
         # ------------------------------------------------------------- execute
         pairs = pair_steps(steps, old)
         vocab = vocabulary(old.facts, facts)
+        old_step = {f"exec:{s['step_id']}": s for s in old_steps.values()}
         for s in _order(steps):
             nid = f"exec:{s['step_id']}"
             actor = TAG + nid
             old_unit = pairs.get(s["step_id"])
             prev = old.nodes.get(old_unit) if old_unit else None
+            began, ended = ran.get(old_unit, (0, 0))
+            clock = max(clock, began)
             state: dict[str, str | None] = {}
             reads = []
             for r in s["reads_state"]:
                 r = r.strip()
-                state[r] = env.recovery_read(actor, r, first_read.get(old_unit, {}).get(r),
-                                             ledger_seen=first_ledger.get(old_unit))
+                clock = max(clock, read_at.get(old_unit, {}).get(r, 0))
+                state[r] = env.recovery_read(actor, r, clock)
                 w = env.accesses[-1].writer
                 reads.append((r, w[len(TAG):] if w and w.startswith(TAG) else w))
             cited_facts = [by_id[f] for f in trace.step_facts[s["step_id"]]]
             inputs = fingerprint.exec_inputs(s, cited_facts, state)
             rerun, why = must(old_unit, inputs)
+            if rerun and s["step_id"] in reworded:
+                # A pinned step that has to run after all runs as the new plan words it.
+                i = steps.index(s)
+                s = steps[i] = reworded[s["step_id"]]
+                trace.step_facts[s["step_id"]] = cites(s)
+                node_plan = trace.nodes["plan"]
+                node_plan.uses_facts = sorted({f for ids in trace.step_facts.values() for f in ids})
+                state = {r.strip(): state[r.strip()] for r in s["reads_state"]}
+                cited_facts = [by_id[f] for f in trace.step_facts[s["step_id"]]]
+                inputs = fingerprint.exec_inputs(s, cited_facts, state)
             parents = ["plan"] + [w for _, w in reads if w]
             n_before = len(env.accesses)
             if rerun:
@@ -353,19 +383,23 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
                 call = _clean_call(res.data)
                 node = Node(nid, "exec", parents, call, reads=reads, inputs=inputs)
                 cost = spent(node, res)
-                effect = _apply(env, rec, actor, call, old_unit, prev, node, method, vocab, on_conflict)
+                words = vocab | shown(s, state)
+                if old_unit in old_step:
+                    words |= shown(old_step[old_unit], env.values_read(old_unit))
+                effect = _apply(env, rec, actor, call, old_unit, prev, node, method, words, on_conflict, clock)
                 rec.units.append(UnitRecord(nid, old_unit, "rerun" if old_unit else "new", why,
                                             effect=effect, **cost))
             else:
                 call = prev.output
                 node = Node(nid, "exec", parents, call, reads=reads, inputs=inputs, cached=True,
                             error=prev.error)
-                env.redo(old_unit, actor)
+                env.redo(old_unit, actor, clock)
                 rec.units.append(UnitRecord(nid, old_unit, "reused", why, effect="kept"))
             node.writes = [a.resource for a in env.accesses[n_before:] if a.kind == "write"]
             node.uses_facts = sorted(set(trace.step_facts[s["step_id"]])
                                      | set(value_matched(facts, call["target"], call["amount"], call["content"])))
             trace.add(node)
+            clock = max(clock, ended)
 
         # ------------------------------------------------------------- steps the plan dropped
         taken = set(pairs.values())
@@ -385,8 +419,8 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
             env.retire(u)
             rec.units.append(UnitRecord(None, u, "dropped", "not in the recovered plan", effect="undone"))
 
+    rec.taint = escaped_taint(env, rec)  # before the commit: it needs the recovered run's writes
     env.commit()
-    rec.taint = escaped_taint(env, rec)
     rec.check = check(task, env)
     rec.elapsed_s = time.perf_counter() - started
     return rec
@@ -405,13 +439,14 @@ def _withdraw(env: JournaledEnvironment, rec: Recovery, actor: str, old_unit: st
 
 def _apply(env: JournaledEnvironment, rec: Recovery, actor: str, call: dict[str, Any],
            old_unit: str | None, prev: Node | None, node: Node, method: Method,
-           vocab: set[str], on_conflict: str) -> str:
-    """Bring the world in line with a re-executed call. Returns what happened to the effect."""
+           vocab: set[str], on_conflict: str, at: int = 0) -> str:
+    """Bring the world in line with a re-executed call, made at time `at` of the faulty run.
+    Returns what happened to the effect."""
     tool, target = call["tool"], call["target"]
     valid = tool in TOOLS and bool(target)
     old_call = prev.output if prev is not None and not prev.error else None
     if method.effects == "reconcile" and valid and old_call and same_effect(old_call, call, vocab):
-        env.redo(old_unit, actor)  # the effect already there is the one the new call asks for
+        env.redo(old_unit, actor, at)  # the effect already there is the one the new call asks for
         return "kept"
     base = dict(env.written_by(old_unit)) if old_unit else {}
     new_res = f"{'kv' if tool == 'kv_set' else 'file'}:{target}" if valid and tool in ("kv_set", "write_file") else None
@@ -434,7 +469,8 @@ def _apply(env: JournaledEnvironment, rec: Recovery, actor: str, call: dict[str,
                 env.send_email(actor, target, call["subject"], call["content"])
             else:
                 res = f"{'kv' if tool == 'kv_set' else 'file'}:{target}"
-                env.recovery_write(actor, res, call["content"], base=base.get(res), on_conflict=on_conflict)
+                env.recovery_write(actor, res, call["content"], base=base.get(res), at=at,
+                                   on_conflict=on_conflict)
         except Exception as exc:  # malformed tool calls are recorded, not fatal
             node.error = repr(exc)
     if old_unit:
@@ -447,22 +483,31 @@ def _same_stored(a: str | None, b: str | None) -> bool:
 
 
 def escaped_taint(env: JournaledEnvironment, rec: Recovery) -> list[dict[str, Any]]:
-    """Outside actors that read something recovery has since found wrong: a stored value it
-    replaced, or a payment it refunded. Recovery cannot re-run them, so it names them, with what
-    they read and what they wrote afterwards."""
+    """Outside actors that read something recovery has since found wrong. Recovery cannot re-run
+    them, so it names them, with what they read and what they wrote afterwards.
+
+    A read of a key or file is judged by what the recovered run has there at the time of the
+    read: if that differs from what the reader saw, the reader was misled, whichever step now
+    writes the value and whether or not the faulty one was the last to write it. A read of the
+    ledger is judged by the payments in it that recovery refunded. Call before the commit."""
     out = []
-    reads = [e for e in env.journal if e.op == "read" and e.actor.startswith("ext:")]
-    for r in rec.replaced:
-        for e in reads:
-            if e.resource == r["resource"] and e.version == r["version"]:
-                out.append({"reader": e.actor, "resource": r["resource"], "read": r["was"], "now": r["now"],
-                            "wrote_after": sorted(res for res, _ in env.writes_after(e.actor, e.seq))})
     refunded = set(rec.refunds)
-    for e in reads:
-        seen = refunded & set(filter(None, e.note.split(",")))
-        if e.resource == "ledger" and seen:
-            out.append({"reader": e.actor, "resource": "ledger", "read": sorted(seen), "now": "refunded",
-                        "wrote_after": sorted(res for res, _ in env.writes_after(e.actor, e.seq))})
+    for e in env.journal:
+        if e.op != "read" or not is_external(e.actor):
+            continue
+        after = sorted(res for res, _ in env.writes_after(e.actor, e.seq))
+        if e.resource.partition(":")[0] in ("kv", "file"):
+            version = env.version(e.resource, e.version) if e.version else None
+            read = version.value if version else None
+            now = env.view(e.resource, e.seq)[1]
+            if not same_stored(read, now):
+                out.append({"reader": e.actor, "resource": e.resource, "read": read, "now": now,
+                            "wrote_after": after})
+        elif e.resource == "ledger":
+            seen = refunded & set(filter(None, e.note.split(",")))
+            if seen:
+                out.append({"reader": e.actor, "resource": "ledger", "read": sorted(seen), "now": "refunded",
+                            "wrote_after": after})
     return out
 
 

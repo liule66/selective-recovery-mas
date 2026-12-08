@@ -20,7 +20,9 @@ paying. Pinning on the step alone would have brought that note, and the missing 
 into the recovered run. With the condition, a pinned step's result is the action the new plan
 asks for, whatever either note says.
 
-The other new steps are kept, with ids that do not collide and `depends_on` rewritten to match.
+The other new steps are kept, with ids that do not collide. The order of the work is the new
+plan's: every step, pinned or not, takes its `depends_on` from the new plan, rewritten to the
+ids of the pinned plan.
 """
 
 from __future__ import annotations
@@ -87,14 +89,20 @@ def patch_problems(previous: list[dict[str, Any]], patch: dict[str, Any],
 
 
 def pin_plan(previous: list[dict[str, Any]], new: list[dict[str, Any]],
-             calls: dict[str, dict[str, Any] | None]) -> tuple[list[dict[str, Any]], int]:
+             calls: dict[str, dict[str, Any] | None],
+             ) -> tuple[list[dict[str, Any]], int, dict[str, dict[str, Any]]]:
     """`new`, with every step replaced by the previous step whose action it repeats, where that
     step's executor carried the action out. `calls` maps a previous step id to its executor's
-    recorded call (None if it made none). Returns the pinned plan, in the order of `new`, and the
-    number of steps pinned."""
+    recorded call (None if it made none).
+
+    Returns the pinned plan in the order of `new`, the number of steps pinned, and for each
+    pinned step (by its id in the pinned plan) the step as the new plan words it. A pinned step
+    keeps the previous step's text only so that its recorded result can be reused; one that has
+    to be re-executed after all is given the new plan's wording, written from the corrected
+    facts. Which step waits for which is the new plan's decision throughout: every step takes
+    its `depends_on` from the new plan."""
     free = [o for o in previous if followed(o, calls.get(o["step_id"]))]
     pinned: list[dict[str, Any] | None] = []
-    ids: dict[str, str] = {}  # id in `new` -> id in the pinned plan
     for s in new:  # a step that also kept its id first, so equal actions pair in a stable way
         hit = next((o for o in free if o["step_id"] == s["step_id"] and same_action(o, s)), None)
         pinned.append(hit)
@@ -107,23 +115,25 @@ def pin_plan(previous: list[dict[str, Any]], new: list[dict[str, Any]],
             if hit is not None:
                 free.remove(hit)
     used = {o["step_id"] for o in pinned if o is not None}
+    ids: dict[str, str] = {}  # id in `new` -> id in the pinned plan
     for s, old in zip(new, pinned):
         if old is not None:
             ids[s["step_id"]] = old["step_id"]
-    out = []
     for s, old in zip(new, pinned):
-        if old is not None:
-            out.append(old)
-            continue
-        sid = s["step_id"]
-        n = len(used)
-        while sid in used:
-            n += 1
-            sid = f"s{n}"
-        used.add(sid)
-        ids[s["step_id"]] = sid
-        out.append(dict(s, step_id=sid))
-    for i, old in enumerate(pinned):
         if old is None:
-            out[i]["depends_on"] = [ids.get(d, d) for d in out[i]["depends_on"]]
-    return out, sum(o is not None for o in pinned)
+            sid = s["step_id"]
+            n = len(used)
+            while sid in used:
+                n += 1
+                sid = f"s{n}"
+            used.add(sid)
+            ids[s["step_id"]] = sid
+    out, fresh = [], {}
+    for s, old in zip(new, pinned):
+        reworded = dict(s, step_id=ids[s["step_id"]], depends_on=[ids.get(d, d) for d in s["depends_on"]])
+        if old is None:
+            out.append(reworded)
+        else:
+            out.append(dict(old, depends_on=reworded["depends_on"]))
+            fresh[old["step_id"]] = reworded
+    return out, sum(o is not None for o in pinned), fresh

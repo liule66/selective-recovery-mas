@@ -218,7 +218,7 @@ def test_a_patch_that_does_not_hold_up_is_set_aside_for_a_fresh_plan(monkeypatch
 
 
 def test_a_changed_number_is_a_changed_effect_also_when_it_is_whole_or_not_first():
-    from srmas.recovery.effects import _same_value
+    from srmas.env.journal import same_stored as _same_value
 
     vocab = vocabulary([])
     mail = lambda body: {"tool": "send_email", "target": "a@b.example", "subject": "Total", "content": body}  # noqa: E731
@@ -305,3 +305,85 @@ def test_the_summary_counts_the_stages_a_recovery_re_executes():
     assert out["restart"]["rerun_stages"] == 3 and 1 <= out["delta"]["rerun_stages"] <= 3
     exec_only = rows(PROCUREMENT, MockLLM(), FaultSpec("exec", "wrong_value", 0), ["delta"])
     assert exec_only["delta"]["rerun_stages"] == 1
+
+
+def test_emails_that_differ_in_a_number_a_name_or_their_order_are_different_effects():
+    facts = [Fact("v/apex/unit-price", "v", "Apex Components", "unit_price", "324.43"),
+             Fact("w/bolts/stock", "w", "bolts", "stock_east", "40"), Fact("w/hinges/stock", "w", "hinges", "stock_east", "55"),
+             Fact("w/x1/stock", "w", "X1", "stock_east", "40"), Fact("w/x2/stock", "w", "X2", "stock_east", "41")]
+    vocab = vocabulary(facts)
+    mail = lambda body: {"tool": "send_email", "target": "a@b.example", "subject": "Order", "content": body}  # noqa: E731
+    for a, b in [("Ordered 7x GPU card.", "Ordered 15x GPU card."), ("Total: 100USD", "Total: 250USD"),
+                 ("Balance: -50.00", "Balance: 50.00"), ("Rate 0.004", "Rate 0.001"), ("Discount .5", "Discount .7"),
+                 ("Apex Components 100.00, deposit 20.00", "Apex Components 20.00, deposit 100.00"),
+                 ("Restocked: bolts", "Restocked: hinges"), ("Restocked: X1", "Restocked: X2"),
+                 ("Due 2026.10.20", "Due 2026.10.21"), ("Paid 10.00 and 10.00", "Paid 10.00"), ("Tax 5%", "Tax 6%")]:
+        assert not same_effect(mail(a), mail(b), vocab), (a, b)
+    assert same_effect(mail("Hello. Total: 2,271.00 USD for Apex Components."), mail("Total: $2271 USD for Apex Components"), vocab)
+    # Words the executors were shown join the comparison: "on hold" is not a greeting.
+    from srmas.recovery.effects import shown
+
+    words = vocab | shown(step("s5", "send_email", "a@b.example", content="Total: {kv:order/total}", reads=["kv:order/total"]),
+                          {"kv:order/total": "ON HOLD"})
+    assert same_effect(mail("Total: ON HOLD"), mail("Total:"), vocab)
+    assert not same_effect(mail("Total: ON HOLD"), mail("Total:"), words)
+
+
+def test_a_step_the_faulty_run_did_not_have_does_not_see_what_changed_after_the_run():
+    from dataclasses import replace
+
+    from srmas.workflow.runner import RunResult
+
+    def solver(facts):
+        steps = PROCUREMENT.solver(facts)
+        mail = next(s for s in steps if s["tool"] == "send_email")
+        return steps + [step("s9", "send_email", mail["target"], subject="Ledger",
+                             content="Payments: {ledger} (currency {kv:config/currency})",
+                             reads=["ledger", "kv:config/currency"], depends=["s1"])]
+
+    task = replace(PROCUREMENT, solver=solver)
+    llm = MockLLM()
+
+    def start():
+        env = JournaledEnvironment(workspace=task.files())
+        env.call("ext:admin", "kv_set", "config/currency", content="USD")  # before the run: there to be read
+        return env
+
+    for spec in (FaultSpec("plan", "timeout", 0), FaultSpec("research", "timeout", 0)):
+        faulty = run_workflow(task, llm, spec, env=start())
+        assert "exec:s9" not in faulty.trace.nodes  # the step was lost with the plan
+        env = faulty.env.clone()
+        env.call("ext:treasury", "pay", "ACCT-OPS-4242", amount=42.0, content="office supplies")
+        env.call("ext:admin", "kv_set", "config/currency", content="EUR")
+        for method in ("delta", "restart"):
+            rec = recover(task, llm, RunResult(faulty.trace, env, faulty.check), method)
+            body = [e for e in rec.env.outbox if e.subject == "Ledger"][-1].body
+            assert "currency USD" in body and "ACCT-OPS-4242" not in body, (spec.label, method, body)
+            assert rec.env.kv["config/currency"] == "EUR"  # and what they wrote stands
+
+
+def test_an_outside_reader_is_named_when_another_step_now_writes_the_value_it_read():
+    from dataclasses import replace
+
+    from srmas.tasks.base import one
+    from srmas.workflow.runner import RunResult
+
+    # With the stale quantity the plan flags the order as bulk; an outside actor reads the flag.
+    def solver(facts):
+        steps = PROCUREMENT.solver(facts)[:5]
+        steps.insert(1, step("s1b", "kv_set", "order/status", content="standard", uses=[]))
+        if float(one(facts, "quantity").value) > 10:
+            steps.append(step("s6", "kv_set", "order/status", content="bulk", uses=[one(facts, "quantity").fact_id]))
+        return steps
+
+    task = replace(PROCUREMENT, solver=solver)
+    llm = MockLLM()
+    spec = next(s for s in (FaultSpec("research", "stale_value", k) for k in range(20))
+                if "quantity" in run(task, llm, s).trace.origin.get("applied", ""))
+    faulty = run(task, llm, spec)
+    assert faulty.env.kv["order/status"] == "bulk"
+    env = faulty.env.clone()
+    assert env.read("ext:warehouse", "kv:order/status") == "bulk"
+    rec = recover(task, llm, RunResult(faulty.trace, env, faulty.check), "delta")
+    assert rec.env.kv["order/status"] == "standard"
+    assert [(t["reader"], t["read"], t["now"]) for t in rec.taint] == [("ext:warehouse", "bulk", "standard")]

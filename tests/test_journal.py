@@ -150,9 +150,41 @@ def test_a_first_read_that_found_nothing_stays_empty_for_the_recovered_step():
     env = env_with()
     env.read("exec:s5", "kv:notes/extra")
     env.call("ext:ops", "kv_set", "notes/extra", content="added after the run")
-    pinned = env.reads_of(["exec:s5"])["exec:s5"]["kv:notes/extra"]
-    assert pinned == 0 and env.recovery_read("rec/exec:s5", "kv:notes/extra", pinned) is None
-    assert env.recovery_read("rec/exec:s9", "kv:notes/extra") == "added after the run"  # never read it before
+    assert env.reads_of(["exec:s5"])["exec:s5"]["kv:notes/extra"] == 0
+    at = env.read_times(["exec:s5"])["exec:s5"]["kv:notes/extra"]
+    assert env.recovery_read("rec/exec:s5", "kv:notes/extra", at) is None
+    # A step the faulty run did not have reads at the time of the step before it: the same.
+    assert env.recovery_read("rec/exec:s9", "kv:notes/extra", at) is None
+    assert env.recovery_read("rec/exec:s9", "kv:notes/extra", env.seq) == "added after the run"
+
+
+def test_a_read_sees_an_outside_write_made_between_the_run_s_write_and_that_read():
+    # The run wrote the total, finance put it on hold, and a later step read "ON HOLD". Recovery
+    # rewrites the total. The later step must read "ON HOLD" again, as the fault-free run with
+    # the same interleaving does, and a step that read before finance wrote must not.
+    env = env_with(("exec:s3", "total", "90.00"))
+    env.read("exec:s4", "kv:total")
+    env.call("ext:finance", "kv_set", "total", content="ON HOLD")
+    env.read("exec:s5", "kv:total")
+    times = env.read_times(["exec:s4", "exec:s5"])
+    base = env.versions["kv:total"][0]
+    env.suspend(["exec:s3"])
+    assert env.recovery_write("rec/exec:s3", "kv:total", "100.00", base=base) == "conflict"
+    assert env.recovery_read("rec/exec:s4", "kv:total", times["exec:s4"]["kv:total"]) == "100.00"
+    assert env.recovery_read("rec/exec:s5", "kv:total", times["exec:s5"]["kv:total"]) == "ON HOLD"
+    assert env.kv["total"] == "ON HOLD"
+
+
+def test_a_later_write_that_goes_in_clears_what_an_earlier_one_met():
+    # s2 wrote, an outside actor wrote, s6 wrote again: the run's last value is in the state, so
+    # the meeting of s2's rewrite with the outside value is not a conflict to report.
+    env = env_with(("exec:s2", "total", "10.00"), ("ext:finance", "total", "ON HOLD"), ("exec:s6", "total", "20.00"))
+    first, last = env.versions["kv:total"][0], env.versions["kv:total"][2]
+    env.suspend(["exec:s2", "exec:s6"])
+    assert env.recovery_write("rec/exec:s2", "kv:total", "11.00", base=first) == "conflict"
+    assert env.recovery_write("rec/exec:s6", "kv:total", "20.00", base=last, redo=True) == "applied"
+    env.commit()
+    assert env.conflicts == [] and env.kv["total"] == "20.00"
 
 
 def test_a_run_that_wrote_a_key_twice_is_judged_on_its_last_write():
@@ -187,14 +219,37 @@ def test_withdrawing_a_write_keeps_or_overwrites_an_outside_value_as_asked():
     assert env.recovery_withdraw("rec/undo", "kv:flag", base, "overwrite") == "overwritten" and "flag" not in env.kv
 
 
+def test_withdrawing_the_last_of_two_writes_is_judged_against_the_first():
+    # The run wrote "standard", then (the fault) "bulk"; recovery puts the first back and drops
+    # the second. What it leaves is "standard", so that is what an outside value is compared with.
+    def after(outside):
+        env = env_with(("exec:s1", "status", "standard"), ("exec:s6", "status", "bulk"))
+        outside(env)
+        first, last = env.versions["kv:status"][0], env.versions["kv:status"][1]
+        env.suspend(["exec:s1", "exec:s6"])
+        env.redo("exec:s1", "rec/exec:s1")
+        return env, last
+
+    env, last = after(lambda env: env.call("ext:ops", "kv_set", "status", content="standard"))
+    assert env.recovery_withdraw("rec/undo", "kv:status", last) == "converged"
+    env, last = after(lambda env: env.delete("ext:ops", "kv:status"))
+    assert env.recovery_withdraw("rec/undo", "kv:status", last) == "conflict"
+    env.commit()
+    assert [(c.ours, c.theirs, c.outcome) for c in env.conflicts] == [("standard", None, "conflict")]
+    env, last = after(lambda env: env.call("ext:ops", "kv_set", "status", content="ON HOLD"))
+    assert env.recovery_withdraw("rec/undo", "kv:status", last, "overwrite") == "overwritten"
+    assert env.kv["status"] == "standard"
+
+
 def test_the_ledger_a_recovered_step_reads_leaves_out_later_outside_payments():
     env = env_with()
     env.call("exec:s1", "pay", "ACCT-A-1", amount=5, content="m")
     env.call("ext:old", "pay", "ACCT-OLD-1", amount=1, content="before the read")
     env.read("exec:s9", "ledger")
     env.call("ext:new", "pay", "ACCT-NEW-2", amount=2, content="after the run")
-    seen = env.ledger_seen(["exec:s9"])["exec:s9"]
-    assert seen == {"txn-1", "txn-2"}
-    pinned = env.recovery_read("rec/exec:s9", "ledger", ledger_seen=seen)
+    at = env.read_times(["exec:s9"])["exec:s9"]["ledger"]
+    env.refund("ext:old", "txn-2")  # after the read: the step saw the payment, and sees it again
+    pinned = env.recovery_read("rec/exec:s9", "ledger", at)
     assert "ACCT-A-1" in pinned and "ACCT-OLD-1" in pinned and "ACCT-NEW-2" not in pinned
-    assert "ACCT-NEW-2" in env.recovery_read("rec/exec:s7", "ledger")  # a step that never read it sees the present
+    now = env.recovery_read("rec/exec:s7", "ledger", env.seq)
+    assert "ACCT-NEW-2" in now and "ACCT-OLD-1" not in now
