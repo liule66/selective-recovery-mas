@@ -10,9 +10,9 @@ changes no measured value. It
     randomized check), `cold_bench.json` and `workload/` as they are;
   - copies `traces/` with each `recoveries.jsonl` gzipped (one line per recovery: the units
     re-executed and why, the plan patch, refunds, emails that cannot be withdrawn, conflicts);
-  - with `--cache`, copies the responses the run recorded that the repository does not already
-    hold under `results/phase1_*/response_cache/` or an earlier import, so a replay needs the
-    Phase 1 caches and this directory together;
+  - with `--cache`, copies the responses the run recorded except those that the two caches every
+    replay starts from (`results/phase1_haiku_revised` and `phase1_haiku_shared_state`, see
+    run_phase2_offline.sh) hold byte for byte, so a replay needs those two and this directory;
   - rewrites the absolute output and cache paths in `tasks.json` to names relative to the
     repository, and lists what it rewrote under `imported`.
 """
@@ -26,6 +26,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+BASE_CACHES = ("phase1_haiku_revised", "phase1_haiku_shared_state")
 PLAIN = ("recovery.csv", "tasks.json", "analysis.txt", "method_table.csv", "drift.csv", "summary.txt",
          "restore_bench.csv", "tracking_bench.csv", "bench.json", "summary.json", "cold_bench.json")
 
@@ -61,10 +62,17 @@ def main() -> None:
         n_traces += 1
     n_new = 0
     if args.cache:
-        held = {p.name for p in (ROOT / "results").glob("*/response_cache/*.json")}
+        # Left out only if a cache that every replay merges holds the same file, byte for byte: a
+        # prompt two runs share may have been answered differently by each, and other caches (the
+        # Phase 1 repeats) are not merged into a replay.
+        held: dict[str, list[Path]] = {}
+        for base in BASE_CACHES:
+            for path in (ROOT / "results" / base / "response_cache").glob("*.json"):
+                held.setdefault(path.name, []).append(path)
         (dest / "response_cache").mkdir()
         for path in sorted(Path(args.cache).glob("*.json")):
-            if path.name not in held:
+            data = path.read_bytes()
+            if not any(other.read_bytes() == data for other in held.get(path.name, [])):
                 shutil.copy(path, dest / "response_cache" / path.name)
                 n_new += 1
     meta_path = dest / "tasks.json"

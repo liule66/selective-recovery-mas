@@ -76,7 +76,11 @@ else
     failed=1
 fi
 if [ -d "$HELD_CACHE" ]; then
-    step heldout python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$HELD_CACHE" \
+    # An imported run leaves out the responses the committed caches already hold, so the held-out
+    # responses go on top of the others; where a prompt was answered twice, the held-out answer wins.
+    rm -rf "$OUT/held_cache" && cp -R "$OUT/dev_cache" "$OUT/held_cache"
+    cp "$HELD_CACHE"/*.json "$OUT/held_cache/"
+    step heldout python experiments/run_phase2.py --llm haiku --cache-only --cache-dir "$OUT/held_cache" \
         --task-seeds 2,3 $FAULTS --verify --methods "$LIVE_METHODS" --samples 3 --workers 8 --out "$OUT/heldout"
     analyse+=(heldout)
 else
@@ -87,6 +91,6 @@ step fuzz python experiments/fuzz_recovery.py --seeds "${FUZZ_SEEDS:-0:250}" --o
 for d in "${analyse[@]}"; do
     step "analysis:$d" python experiments/phase2_analysis.py "$OUT/$d" > /dev/null
 done
-rm -rf "$OUT/dev_cache"
+rm -rf "$OUT/dev_cache" "$OUT/held_cache"
 echo "=== finished, failed=$failed ==="
 exit "$failed"
