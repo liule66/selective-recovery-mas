@@ -24,7 +24,7 @@ Directories read (each is optional):
   phase2_tracking_bench      bench_tracking.py
   phase2_cold_bench          bench_cold.py, on stored runs of the development replay
   phase2_fuzz                fuzz_recovery.py at the frozen revision
-  phase2_fuzz_before         the same check run on the engine as it was before the reviews
+  phase2_fuzz_before         the same check run on the engine as it was before the second review
 
 Every per-method number is a mean over cases of the mean over a case's samples, on the cases
 every method recovered for every sample (`phase2_analysis.matched`), so the tables here are
@@ -469,7 +469,8 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             failed = df[(df.method == "patch") & ~df.recovered.astype(bool)]
             own = [own_wrong_emails(path, row) for row in failed.itertuples()]
             m.claim(f"{p}: each failed patch recovery has the reference state and fails through a wrong email of "
-                    "its own to a named recipient it leaves without a correct one, which its report does not list",
+                    "its own to a named recipient it leaves without a correct one, which its report does not list "
+                    "(by construction: no report lists a recovery's own emails)",
                     len(failed) > 0 and failed.state_ok.astype(bool).all()
                     and all(sent and all(kind == "named" and unmet and not listed for kind, unmet, listed in sent)
                             for sent in own))

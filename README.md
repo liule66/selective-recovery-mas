@@ -126,6 +126,8 @@ gives the development tasks):
 | Plan patch | 99.3% | 70.7% | 0.45 | 3.0 | 0.39 | 0.34 | 0.00 | 6.3 |
 
 *Correct*: payments, stored values and files match the reference and every required email exists.
+*Cost*: re-executed tokens over the clean run's; for always-verify, the tokens its verifier and
+retries add to a run of the workflow.
 *Success*: correct, and no wrong email left in place. No method can recall an email, and 89 of the
 304 faulty runs had sent a wrong one before the fault was found, so no recovery of a faulty run can
 succeed in more than 70.7% of cases. Always-verify is not bound by this: it runs in the faulty

@@ -273,7 +273,7 @@ fault, a timeout at each stage, the source faults): \HeldCasesRun{} faulty runs 
 \HeldCleanOkOf{} held-out and \DevCleanOkOf{} development tasks. A faulty run is recorded once. Every method recovers a copy of it,
 told the same fault identity, for \HeldSamples{} recorded samples of the model (Claude Haiku~5.5, reported by the provider as
 \HeldServedBy, with its default sampling); always-verify, which has no oracle, replaces the faulty run with one
-checked after every unit. A method's number is the mean over cases of the mean over samples, on the
+that checks each unit before it acts. A method's number is the mean over cases of the mean over samples, on the
 cases every method finished; intervals are 95\%, from a bootstrap over the tasks, paired by case. \emph{Cost} is re-executed tokens over the tokens of the task's clean run\HeldCleanUnusableNote. Model time
 leaves out waits for a retry, which \HeldRetriedOf{} held-out requests needed.
 \HeldUnusableSentence{} \HeldFinishedSentence
@@ -364,7 +364,7 @@ Re-planning by patch generates \HeldPatchPlanTokensOut{} planner tokens per reco
 aside adds the fresh plan) where a fresh plan generates \HeldDeltaPlanTokensOut, so the patch needs
 less model time (\HeldPatchLatency\,s against \HeldDeltaLatency\,s) and sends fewer emails, because
 the steps it keeps are not re-executed at all. It is wrong in \HeldPatchNotRecovered{} of \HeldPatchRows{} recoveries,
-each through a wrong email of its own that its report does not list, and in
+each through a wrong email of its own, which no report lists, and in
 \HeldUncheckedNotRecovered{} without the engine's check, which set aside \HeldPatchSetAside{} of the
 patches. Reconciliation does more than selection for side effects: added to a full restart
 it cuts refunds from \HeldRestartRefunds{} to \HeldRestartRecRefunds{} and emails to
@@ -508,8 +508,8 @@ copy (the same unit of rollback) and one model.
 \emph{A mock that rewords.} The test double returns the reference answer and, under a salt,
 rewords a plan and an email as a re-sampled model would. The cascade that defeats memoization
 showed up in a unit test before any model call.
-\emph{Review without our conclusions.} Eleven times a separate model session got the code and none of
-our conclusions. It found the moved-step error below, a payment made twice after an outside actor had settled it and one withheld
+\emph{Review without our reasoning.} Twelve times a separate model session got code and text, not
+our reasoning. It found the moved-step error below, a payment made twice after an outside actor had settled it and one withheld
 because an unrelated payment matched it (our check had missed that: its generator and its oracle
 shared the engine's rule), a duplicate-email count zero by construction, true detections of
 source faults booked as false positives, and, after the held-out run, an abstract that called a
@@ -520,7 +520,7 @@ the result files (Phase~1's are quoted from its report; the small-model trial ke
 \ClaimsTotal{} checks test the files' provenance and statements in the text; a test fails if
 regenerating changes a number or a check fails. One check failed on the held-out run: that every method deciding
 by fingerprint recovers more timeouts than either closure (the patch does not); after the run it
-became that none of them keeps a wrong result.
+became: none of them keeps a wrong result.
 
 \para{Difficulties.}
 \emph{Two orders of time.} A re-executed step is early in the workflow and late on the clock, and
