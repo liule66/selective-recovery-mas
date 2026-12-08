@@ -51,28 +51,24 @@ side effects: a correct payment is refunded and made again, and a correct email 
 it treats recovery as going back in time, when the shared state the workflow wrote to may since
 have been read and written by others.
 
-Phase~1 measured the problem on our testbed: over 176 injected faults, sampled three times on
-Claude Haiku, a fault reached a downstream agent in 82 runs. Tracking dependencies by stage or by
-message never missed an affected agent but marked 97\% and 85\% of a run for recomputation;
-tracking by fact marked 48\% but missed one in 17\% of those runs, needed to be told which facts
-were corrupted, and assumed that a re-run plan leaves unaffected steps as they were. These were
-estimates read off traces; nothing was recovered.
+Phase~1 measured the problem: of 176 injected faults on Claude Haiku, 82 reached a downstream
+agent. Tracking by stage or message never missed an affected agent but marked 97\% and 85\% of a run
+for recomputation; tracking by fact marked 48\% but missed one in 17\% of those runs, needed to be
+told which facts were corrupted, and assumed a re-run plan leaves unaffected steps as they were.
+Nothing was recovered.
 
 This report is about doing the recovery. We make four contributions.
 \begin{itemize}
-\item \textbf{A journaled environment} (\S\ref{sec:journal}): every key and file keeps its versions
-with their writer and readers, so recovery withdraws the faulty run's versions and leaves later
-writes by others in place, which a snapshot cannot.
-\item \textbf{One engine for every method} (\S\ref{sec:engine}): full restart, suffix replay,
-Phase~1's tracking policies and memoized replay are settings of the same four passes, sharing state
-handling, accounting and the faulty run they start from.
-\item \textbf{Delta recovery} (\S\ref{sec:delta}): told only which unit was faulty, it re-executes
-that unit and then only units whose recorded inputs differ; a re-made plan is pinned to the plan it
-replaces, and a re-executed step changes the world only where its call differs from the one it
-replaces.
-\item \textbf{An evaluation of where each method fails} (\S\ref{sec:eval}): on held-out task instances,
-under re-sampling, on faults that leave no wrong value behind, and after outside actors have
-written to the shared state.
+\item \textbf{A journaled environment} (\S\ref{sec:journal}) that keeps every version with its
+writer and readers, so recovery withdraws the faulty run's versions and leaves later writes by
+others in place, which a snapshot cannot.
+\item \textbf{One engine} (\S\ref{sec:engine}) of which restart, suffix replay, Phase~1's tracking
+policies and memoized replay are settings, sharing state handling and accounting.
+\item \textbf{Delta recovery} (\S\ref{sec:delta}): told only the faulty unit, it re-executes that
+unit and the units whose recorded inputs differ, pins a re-made plan to the plan it replaces, and
+changes the world only where a re-executed call differs.
+\item \textbf{An evaluation of where each method fails} (\S\ref{sec:eval}): on held-out tasks, under
+re-sampling, on faults that leave no wrong value, and after outside actors have written.
 \end{itemize}
 
 \begin{figure}[t]
@@ -139,8 +135,8 @@ itself.
 
 \subsection{Journaled state}
 \label{sec:journal}
-The Phase~1 environment restored state by copying dictionaries. Its replacement appends a
-\emph{version} for every write, with its writer, and records every read against the version it saw.
+The journal appends a \emph{version} for every write, with its writer, and records every read
+against the version it saw.
 The value a reader sees is the latest version that is live. Three operations are enough for
 recovery. \emph{Suspend} hides the versions and payments of the run's executors, so a re-executed
 step sees the state as it was before any of them ran. \emph{Redo} copies a suspended version into
@@ -209,10 +205,11 @@ amount, content, subject and the state they read) and the previous step's execut
 action says. The pinned step's fingerprint is the recorded one, so its result is reused. The order
 of the work stays the new plan's, and a pinned step that has to run after all, because a fact it
 cites or a value it reads changed, runs as the new plan words it. The second condition is what
-makes pinning safe. In one development case a plan built from a fabricated fact kept
-the payment step's fields but told the executor, in its note, to hold the payment; pinning on the step alone brought the note, and the missing payment, back. A pinned step keeps
-the previous note too: pinning assumes that a note does not change an action whose fields are
-equal, once the previous executor is seen to have done exactly that action.
+makes pinning safe: in one development case a plan built from a fabricated fact kept the payment
+step's fields but told the executor, in its note, to hold the payment, and pinning on the step alone
+brought the note, and the missing payment, back. A pinned step keeps the previous note too, on the
+assumption that a note does not change an action whose fields are equal once the previous executor
+is seen to have done exactly that action.
 
 \para{Patching.} The alternative gives the planner the goal, the current facts, the list of facts
 that changed and the previous plan, and asks for a \emph{patch}: steps to replace or add, ids to
@@ -258,20 +255,15 @@ it was read at. It cannot re-run the readers; it can say who was misled and what
 \section{Implementation}
 \label{sec:impl}
 The engine adds \LocAdded{} lines of Python to the Phase~1 testbed, with \TestsTotal{} tests that
-need no model. Two pieces mattered beyond the design.
+need no model.
 
 \para{Replayable sampling.} Recovery re-executes prompts the response cache already holds.
 Returning the cached answer would hide re-sampling; bypassing the cache, as Phase~1's live
 baselines did, cannot be replayed. A \emph{salt} names an independent sample of a prompt: the first
 call under a salt is sampled and recorded, and every method that re-executes that prompt in that
 sample sees the same answer. Methods then differ only where their prompts differ, and every table
-here replays from the committed cache without an API key.
-
-\para{Borrowed samples.} A salt can also be bound to another cache. Phase~1 sampled the fault
-matrix three times, which gave re-sampled results for every method that needs no new prompt before
-any Phase~2 model call.
-
-
+here replays from the committed cache without an API key. A salt can also be bound to another
+cache: Phase~1's three samples of the fault matrix gave re-sampled results before any Phase~2 call.
 
 \section{Evaluation}
 \label{sec:eval}
@@ -397,10 +389,10 @@ recovery method is given the fault, and only always-verify's row includes findin
 \subsection{After the environment has moved on}
 \label{sec:evaldrift}
 After each of \DriftCases{} faulty development runs (the matrix, the stored-value faults and the
-timeouts), scripted outside actors use the shared state. One writes three unrelated keys and a file. One reads
-every key the workflow wrote, and the ledger, and stores what it saw. One overwrites a share of the
-workflow's keys, with the value a person correcting it by hand would set or with another. One makes
-an unrelated payment, and one updates a price in a source document. The same drifted environment
+timeouts), scripted outside actors write three unrelated keys and a file; read every key the
+workflow wrote, and the ledger, and store what they saw; overwrite a share of the workflow's keys,
+with the value a person correcting it by hand would set or with another; make an unrelated payment;
+and update a price in a source document. The same drifted environment
 is then recovered three ways (Table~\ref{tab:drift}). The snapshot is followed by a re-run of the
 workflow (\DriftSnapshotUnits{} units); the two log strategies re-execute what delta recovery
 selects (\DriftJournalUnits). Every call returns the response recorded for its prompt, so the
@@ -433,10 +425,10 @@ contested values. Withdrawing the run's versions from the write log loses \Drift
 value simply wins, \DriftOverwriteOverwritten{} outside values are gone, and the report names what it replaced.
 Keeping the outside value instead, the engine reports \DriftConflictsFoundOf{} true conflicts and names \DriftTaintFoundOf{}
 outside reads of a wrong value, with \DriftJournalSpuriousReports;
-\DriftExtraReports{} further reports concern keys that the task's reference does not cover. The
-workflow's own payments, files, required emails and uncontested keys are correct in \DriftWorkflowOkOf{} recoveries, whatever share of its keys was contested. Pinned reads matter for the source
-update: read as it now stands, the document would send the researcher down a path the faulty run
-never took.
+\DriftExtraReports{} further reports concern keys the task's reference does not cover (notes the
+model filed under keys of its own), counted apart. The workflow's own payments, files, required
+emails and uncontested keys are correct in \DriftWorkflowOkOf{} recoveries, whatever share of its
+keys was contested.
 
 \begin{figure}[t]
 \centering
@@ -468,9 +460,9 @@ client's library alone take \ColdStartupMs\,ms (\ColdStartupIqrMs). It reaches t
 keys, pay and send email; faults; re-plans that reword, reorder, add and drop steps; and outside
 actors that write, read, pay, refund and settle, after the run or interleaved with it. Each recovery is compared with a fault-free run under the same outside actions: the final state
 and the effects repeated, and, for actors that act after the run, the conflicts, misled readers and
-stale inputs reported. Interleaved with the run, a fault that changes the plan's shape, or loses a step and with it the
-outside actions scripted after it, has no fault-free counterpart: \FuzzDuringSkipped{} of
-\FuzzDuringFaulty{} such faulty runs are left out. At the frozen revision the check differs in \FuzzDifferingSome{} of \FuzzRecoveries{} recoveries
+stale inputs reported. With actors interleaved, a fault that changes the plan's shape or loses a
+step has no fault-free counterpart: \FuzzDuringSkipped{} of \FuzzDuringFaulty{} such runs are left
+out. At the frozen revision the check differs in \FuzzDifferingSome{} of \FuzzRecoveries{} recoveries
 of \FuzzTasks{} random tasks. On the engine as it stood before the second review the same check differs in
 \FuzzBeforeDiffering{} recoveries, \FuzzBeforeDifferingDone{} of them in what recovery did and the
 rest in what it reported.
@@ -481,9 +473,9 @@ rest in what it reported.
 \emph{A small local model}, as the proposal planned: Qwen2.5-3B (llama.cpp, schema-constrained
 output) fails all eight clean development runs, miscomputing a plan's products and sums, which
 leaves no correct outcome to recover to.
-\emph{Fact closure as a recovery.} It was Phase~1's most promising estimate. Executed, it keeps a
-wrong result in \DevFactKeptWrongRows{} of \DevFactRows{} development recoveries, because it
-reuses on trust what it did not flag.
+\emph{Fact closure as a recovery}, Phase~1's most promising estimate: executed, it keeps a wrong
+result in \DevFactKeptWrongRows{} of \DevFactRows{} development recoveries, reusing on trust what it
+did not flag.
 
 \emph{The plan patch as the mechanism.} It was our design until the first full run on the
 development seeds: \PatchFirstFailed{} of \PatchFirstTotal{} recoveries ended in a wrong state,
@@ -497,10 +489,10 @@ the read view of \S\ref{sec:journal} came out of that.
 \emph{Two rules for the same email.} Phase~1's signature of a decision (amounts, accounts,
 addresses) calls an email naming the wrong vendor the same as the right one; counting the step's
 wording as data made every re-planned email new, \WordingDeltaEmails{} per development recovery
-against \DevDeltaEmails{} now. Under the third rule (\S\ref{sec:effects}) reviewers still got
-``order NOT placed'', then ``on hold pending the audit'', kept in place of a due confirmation; it
-now counts denials and deferrals. The checker had passed both; it now also fails an email with a
-hold or a doubt in any sentence, which review found in a development email.
+against \DevDeltaEmails{} now. Under the third rule (\S\ref{sec:effects}) review found ``order NOT
+placed'' and ``on hold pending the audit'' kept in place of a due confirmation, and the checker
+passing both; the rule now counts denials and deferrals, and the checker fails a hold or a doubt in
+any sentence.
 \emph{A container checkpoint and a second model} were in the timeline. The recovery work started
 late; we measured a whole-database snapshot, the same unit of rollback, and one model.
 
@@ -508,9 +500,8 @@ late; we measured a whole-database snapshot, the same unit of rollback, and one 
 \emph{A mock that rewords.} The test double returns the reference answer and, under a salt,
 rewords a plan and an email as a re-sampled model would. The cascade that defeats memoization
 showed up in a unit test before any model call.
-\emph{Review without our conclusions.} Six times an independent reviewer (a separate model
-session) got the code and the assignment and none of our conclusions. Reviewers found the
-moved-step error below, a payment made twice after an outside actor had settled it and one withheld
+\emph{Review without our conclusions.} Six times a separate model session got the code and the
+assignment and none of our conclusions. It found the moved-step error below, a payment made twice after an outside actor had settled it and one withheld
 because an unrelated payment matched it (our check had missed that: its generator and its oracle
 shared the engine's rule), a duplicate-email count that was zero by construction for our method,
 and true detections of source faults booked as false positives. Each finding in the engine became
@@ -524,9 +515,6 @@ small-model trial kept no result files).
 a re-made plan may move it. Our second design read every resource as of the faulty run's read of
 it, so a step that a patch moved could read what a later step of its own run had written. The rule
 of \S\ref{sec:journal} is the third design; the randomized check of \S\ref{sec:eval} found the cases.
-\emph{Ground truth beyond the reference.} Claude sometimes declines a suspicious step by writing a
-note under a key of its own. The task's reference does not mention such a key, so reports about it
-are counted apart, not as right or wrong.
 \emph{Recovery inherits the model's errors.} With the samples borrowed from Phase~1, a full
 restart ends in a wrong state in \BorRestartNotRecovered{} of \BorRestartRows{} recoveries, all on
 \BorRestartFailedTasks: the re-sampled plan miscomputes a sum, as one clean run in forty did in
@@ -534,7 +522,7 @@ Phase~1. No recovery is more reliable than the run it re-executes.
 
 \section{Related Work}
 \para{Recovery by re-execution.} Retro~\cite{retro} repairs a system after an intrusion by
-re-executing only the operations that depended on the attack, found in a recorded dependency graph.
+re-executing only the operations that depended on it in a recorded dependency graph.
 Rollback-recovery protocols~\cite{rollback} and ARIES~\cite{aries} restore state from checkpoints
 and logs; sagas~\cite{sagas} compensate what cannot be rolled back; Bayou~\cite{bayou} detects
 conflicting updates write by write. Build systems re-run a task only when an input changed and stop
