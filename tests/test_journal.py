@@ -200,6 +200,8 @@ def test_a_run_that_wrote_a_key_twice_is_judged_on_its_last_write():
 def test_values_that_differ_only_in_how_a_number_is_written_converge():
     assert same_stored("100", "100.00") and same_stored("1,234.50", "1234.5") and same_stored(None, None)
     assert not same_stored("100", "101") and not same_stored("10 units", "10") and not same_stored(None, "0")
+    assert same_stored("0.50", "0.5") and same_stored("-3", "-3.00") and same_stored("$1,000", "1000.0")
+    assert not same_stored("007", "7") and not same_stored("0123", "123")  # digits that begin with 0 are a code
     env = env_with(("exec:s3", "total", "90.00"), ("ext:finance", "total", "100"))
     base = env.versions["kv:total"][0]
     env.suspend(["exec:s3"])

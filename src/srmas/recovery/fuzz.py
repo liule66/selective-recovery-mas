@@ -50,6 +50,7 @@ from .engine import METHODS, TAG, recover
 
 SOUND = ("restart", "suffix", "memo", "delta", "patch")  # methods that are meant to restore the state
 OUTSIDE_ACCOUNT = "ACCT-OPS-1"
+OTHER_MATTER = "another matter"  # the memo of an outside payment that only looks like one the run owes
 
 
 def random_task(seed: int) -> Task:
@@ -161,6 +162,12 @@ def _value(env: JournaledEnvironment, res: str) -> str | None:
 
 def _same(a: str | None, b: str | None) -> bool:
     return same_stored(_norm(a), _norm(b))
+
+
+def payment_key(account: str, amount: float, memo: str) -> tuple[str, float, str]:
+    """What makes two payments the same one: the account, the amount, and the memo without its
+    case and spacing. The check states this itself, apart from the engine it checks."""
+    return account.strip(), round(float(amount), 2), " ".join(memo.split()).casefold()
 
 
 def _payments(env: JournaledEnvironment, own_only: bool = False) -> Counter:
@@ -289,7 +296,7 @@ def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int =
                     took_back, settled = [], []  # the run's payments they refunded; payments they made for it
                     for k in range(rng.randint(1, 6)):
                         actor = rng.choice(["ext:a", "ext:b"])
-                        op = rng.choice(["write", "write", "write", "delete", "read", "read", "ledger", "pay"]
+                        op = rng.choice(["write", "write", "write", "delete", "read", "read", "ledger", "pay", "alike"]
                                         + (["refund", "settle"] if h >= histories else []))
                         res = rng.choice(pool)
                         if op == "write":
@@ -317,6 +324,12 @@ def after(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int =
                                 account, amount, memo = rng.choice(owed)
                                 env.call(actor, "pay", account, amount=amount, content=memo)
                                 settled.append(env.ledger[-1])
+                                paid.append(env.ledger[-1].txn_id)
+                        elif op == "alike":  # a payment of their own that looks like one the run owes
+                            owed = sorted(_payments(clean.env, own_only=True))
+                            if owed:
+                                account, amount, _ = rng.choice(owed)
+                                env.call(actor, "pay", account, amount=amount, content=OTHER_MATTER)
                                 paid.append(env.ledger[-1].txn_id)
                         else:
                             env.call(actor, "pay", OUTSIDE_ACCOUNT, amount=5.0 + k, content="ops")
@@ -382,14 +395,14 @@ def _ledger(rec: Any, clean: JournaledEnvironment, faulty: RunResult, took_back:
     # the history a payment may be left out for that reason instead.)
     if took_back:
         return probs
-    content = lambda t: (t.account.strip(), t.amount)  # noqa: E731
+    content = lambda t: payment_key(t.account, t.amount, t.memo)  # noqa: E731
     had = Counter(content(t) for t in faulty.env.ledger if t.refund_of is None and not is_external(t.step))
     theirs = Counter(content(t) for t in settled)
     n_want, n_got = Counter(), Counter()
-    for (account, amount, _), n in want.items():
-        n_want[(account, amount)] += n
-    for (account, amount, _), n in got.items():
-        n_got[(account, amount)] += n
+    for triple, n in want.items():
+        n_want[payment_key(*triple)] += n
+    for triple, n in got.items():
+        n_got[payment_key(*triple)] += n
     for c, n in n_want.items():
         if had[c] == 0 and n_got[c] != n - min(n, theirs[c]):
             probs.append(("a payment an outside actor made for the run was made again, or one was not made",
@@ -440,14 +453,13 @@ def _taint(rec: Any, clean: JournaledEnvironment, faulty: RunResult, reads: list
         # id of a payment recovery made again.
         if t["read"] is not None and not _same(t["read"], t["now"]):
             probs.append(("an outside reader is named needlessly", (t["reader"], t["resource"])))
-    # A reader of the ledger was misled if it saw a payment that is gone, or did not see one,
-    # to an account and of an amount, that the fault-free run makes.
+    # A reader of the ledger was misled if the payments of the run it saw are not the ones the
+    # fault-free run makes: by what they are, since one refunded and made again has a new id.
     by_id = {t.txn_id: t for t in rec.env.ledger}
-    owed = Counter((account, amount) for (account, amount, _), n in _payments(clean, own_only=True).items()
-                   for _ in range(n))
-    saw = lambda seen: Counter((by_id[i].account.strip(), by_id[i].amount) for i in seen  # noqa: E731
-                               if not is_external(by_id[i].step))
-    misled = {a for a, seen in ledger_reads if seen - net or owed - saw(seen)}
+    owed = Counter(payment_key(*triple) for triple, n in _payments(clean, own_only=True).items() for _ in range(n))
+    saw = lambda seen: Counter(payment_key(by_id[i].account, by_id[i].amount, by_id[i].memo)  # noqa: E731
+                               for i in seen if not is_external(by_id[i].step))
+    misled = {a for a, seen in ledger_reads if saw(seen) != owed}
     if ledger_reads and misled != {t["reader"] for t in rec.taint if t["resource"] == "ledger"}:
         probs.append(("the readers of the ledger that were misled are not the ones named", None))
     return probs
@@ -474,8 +486,14 @@ class Interleaved(JournaledEnvironment):
                 super().delete(actor, act[2])
             elif op == "pay":
                 super().call(actor, "pay", OUTSIDE_ACCOUNT, amount=act[2], content="ops")
+            elif op == "alike":
+                super().call(actor, "pay", act[2], amount=act[3], content=OTHER_MATTER)
             else:
                 super().read(actor, act[2])
+
+    def begin(self, step: str) -> None:
+        self._tick(step)
+        super().begin(step)
 
     def read(self, step: str, resource: str) -> str | None:
         self._tick(step)
@@ -516,9 +534,11 @@ def during(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int 
         base = random_task(seed)
         for jitter in (False, True):
             llm = MockLLM(jitter=jitter)
-            plan = _run(base, llm).trace.nodes["plan"].output
+            alone = _run(base, llm)
+            plan = alone.trace.nodes["plan"].output
             if not plan:
                 continue
+            owed = sorted({(t.account, t.amount) for t in alone.env.net_payments()})
             pool = sorted({f"kv:{s['target']}" for s in plan if s["tool"] == "kv_set"}
                           | {f"file:{s['target']}" for s in plan if s["tool"] == "write_file"} | {"kv:ops/x"})
             for h in range(histories):
@@ -526,11 +546,12 @@ def during(seeds: Iterable[int], methods: Iterable[str] = SOUND, histories: int 
                 script: dict[str, list] = {}
                 for k in range(rng.randint(1, 3)):
                     sid = rng.choice(plan)["step_id"]
-                    op = rng.choice(["write", "write", "delete", "pay", "read"])
+                    op = rng.choice(["write", "write", "delete", "pay", "read"] + (["alike"] if owed else []))
                     res = rng.choice(pool)
                     script.setdefault(sid, []).append({
                         "write": ("write", "ext:a", res, rng.choice(["ON HOLD", f"note {k}"])), "delete": ("delete", "ext:a", res),
-                        "pay": ("pay", "ext:b", 5.0 + k), "read": ("read", "ext:b", res)}[op])
+                        "pay": ("pay", "ext:b", 5.0 + k), "read": ("read", "ext:b", res),
+                        "alike": ("alike", "ext:b", *rng.choice(owed or [("", 0.0)]))}[op])
 
                 def go(task: Task, spec: FaultSpec | None) -> RunResult:
                     env = Interleaved(workspace=base.files(), script={k: list(v) for k, v in script.items()})

@@ -43,6 +43,11 @@ def format_report(task: Task, rec: Recovery, faulty: RunResult) -> str:
             continue
         lines.append(f"Conflict on {c.resource}: {c.their_writer} wrote {c.theirs!r} after the run; recovery "
                      f"computed {c.ours!r} (the run had {c.base!r}). Left as {c.their_writer} wrote it.")
+    for c in rec.env.conflicts:  # "ours wins": what an outside actor had there is gone, and is named
+        if c.outcome == "overwritten":
+            what = "a payment" if c.resource.startswith("ledger:") else c.resource
+            lines.append(f"Replaced on {what}: {c.their_writer} had {c.theirs!r} after the run; recovery put "
+                         f"{c.ours!r} in its place.")
     for c in rec.env.conflicts:  # payments left to an outside actor without a disagreement
         if c.resource.startswith("ledger:") and c.outcome in ("converged", "superseded"):
             lines.append(f"Payment {c.ours} not made again: {c.their_writer} "
@@ -56,7 +61,7 @@ def format_report(task: Task, rec: Recovery, faulty: RunResult) -> str:
             continue
         lines.append(f"{t['reader']} read {t['resource']} = {t['read']!r}, which is now {t['now']!r}"
                      + (f"; it then wrote {', '.join(t['wrote_after'])}" if t["wrote_after"] else ""))
-    if not conflicts and not rec.taint:
+    if not conflicts and not rec.taint and not any(c.outcome == "overwritten" for c in rec.env.conflicts):
         lines.append("No conflict with outside writers, and no outside reader of a withdrawn value.")
     for res in sorted({x["resource"] for x in rec.stale}):
         who = sorted({x["by"] for x in rec.stale if x["resource"] == res})

@@ -58,16 +58,29 @@ def is_external(actor: str) -> bool:
     return actor.startswith(EXTERNAL)
 
 
+def payment_key(account: str, amount: float, memo: str) -> tuple[str, float, str]:
+    """What makes a payment the payment it is: the account, the amount to the cent, and the memo
+    without its case and spacing."""
+    return str(account).strip(), round(float(amount or 0), 2), " ".join(str(memo or "").split()).casefold()
+
+
+def same_payment(a: tuple[str, float, str], b: tuple[str, float, str]) -> bool:
+    """Whether two (account, amount, memo) are the same payment."""
+    (acct_a, amt_a, memo_a), (acct_b, amt_b, memo_b) = payment_key(*a), payment_key(*b)
+    return acct_a == acct_b and abs(amt_a - amt_b) < 0.005 and memo_a == memo_b
+
+
 def same_stored(a: str | None, b: str | None) -> bool:
     """Two stored values that say the same thing: equal text, or one number written two ways
     ('100' and '100.00'). Used to tell a value recovery only puts back, or one an outside actor
-    already set, from a real difference."""
+    already set, from a real difference. Digits that begin with a zero are a code, not a number:
+    '007' is not '7'."""
     if a is None or b is None:
         return a is b
     a, b = a.strip(), b.strip()
     if a == b:
         return True
-    number = re.compile(r"-?\d+(?:\.\d+)?")
+    number = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?")
     plain = lambda v: re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", v).replace("$", "")  # noqa: E731
     return bool(number.fullmatch(plain(a)) and number.fullmatch(plain(b))) and abs(float(plain(a)) - float(plain(b))) < 0.005
 
@@ -138,6 +151,12 @@ class JournaledEnvironment(Environment):
 
     def _log(self, actor: str, op: str, resource: str, version: int | None = None, note: str = "") -> None:
         self.journal.append(Entry(self._next(), actor, op, resource, version, note))
+
+    def begin(self, step: str) -> None:
+        """A unit starts. The entry gives every unit a time of its own in the journal, also one
+        that goes on to read nothing and write nothing (its call was lost): recovery re-executes
+        a step at the time it ran, and an outside write is before it or after it by that time."""
+        self._log(step, "begin", "")
 
     def _visible(self, v: Version) -> bool:
         return v.live and v.writer not in self.suspended
@@ -329,8 +348,8 @@ class JournaledEnvironment(Environment):
         return seen
 
     def spans(self, actors: Iterable[str]) -> dict[str, tuple[int, int]]:
-        """When each actor ran: the sequence numbers of its first and last journal entries.
-        An actor that touched nothing is left out."""
+        """When each actor ran: the sequence numbers of its first and last journal entries (for
+        an executor step the first is its `begin`). An actor with no entry is left out."""
         actors = set(actors)
         out: dict[str, tuple[int, int]] = {}
         for e in self.journal:
@@ -446,19 +465,26 @@ class JournaledEnvironment(Environment):
         has refunded if it still could, and stands at time `at`. As with a key, what an outside
         actor did afterwards stands:
 
-          converged   they paid the same amount to the same account after `at`, when the faulty
-                      run did not have that payment in place. Theirs is the payment; it is not
-                      made again.
+          converged   they made the same payment (`same_payment`: account, amount and memo)
+                      after `at`, when the faulty run did not have it in place. Theirs is the
+                      payment; it is not made again.
           superseded  they refunded the faulty run's payment, and it was this one: they took
                       back a payment that was right, so it is not made again.
           conflict    they refunded the faulty run's payment, which was a different one. Whether
                       the right one is now owed is theirs to say; it is made only if
                       `on_conflict` is "overwrite" (*overwritten*).
 
+        A payment of theirs to the same account and of the same amount under another memo is
+        another payment: the ledger has no key that says which obligation a payment meets, and
+        the memo is the only thing that does. The run's payment is then made. The price of the
+        rule is the other error: someone who settles what the run owes under a memo of their own
+        is paid twice, which the ledger shows and a refund undoes; a payment withheld because an
+        unrelated one looked like it would show nowhere.
+
         Returns applied | converged | superseded | conflict | overwritten. Only `applied` and
         `overwritten` pay."""
         amount = round(float(amount), 2)
-        same = lambda t: t.account.strip() == account.strip() and abs(t.amount - amount) < 0.005  # noqa: E731
+        same = lambda t: same_payment((t.account, t.amount, t.memo), (account, amount, memo))  # noqa: E731
         refunds = self.refunded_by()
         olds = [t for t in self.ledger if old_actor and t.step == old_actor and t.refund_of is None]
         taken = [t for t in olds if is_external(refunds.get(t.txn_id, ""))]

@@ -216,6 +216,7 @@ def run_workflow(task: Task, llm: LLM, fault: FaultSpec | None = None, verify: b
         inj.choose_exec_target(steps)
     for s in _order(steps):
         nid = f"exec:{s['step_id']}"
+        env.begin(tag + nid)
         state: dict[str, str | None] = {}
         reads = []
         for r in s["reads_state"]:

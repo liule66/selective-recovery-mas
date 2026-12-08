@@ -51,6 +51,7 @@ class LLMResult:
 class LLMStats:
     live_calls: int = 0
     cache_hits: int = 0
+    untimed_hits: int = 0  # cache hits whose record holds no latency: model time is understated by these
     live_input_tokens: int = 0
     live_output_tokens: int = 0
     refusals: int = 0
@@ -121,6 +122,7 @@ class LLM:
             rec = json.loads(path.read_text(encoding="utf-8"))
             with self.stats.lock:
                 self.stats.cache_hits += 1
+                self.stats.untimed_hits += "elapsed_s" not in rec
             return LLMResult(rec["data"], rec["input_tokens"], rec["output_tokens"],
                              cached=True, refused=rec.get("refused", False),
                              elapsed_s=time.perf_counter() - started,

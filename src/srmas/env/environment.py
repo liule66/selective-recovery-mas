@@ -83,6 +83,9 @@ class Environment:
             else:
                 self.last_writer.pop(res, None)
 
+    def begin(self, step: str) -> None:
+        """A unit starts. Nothing to record here; an environment that keeps a journal notes it."""
+
     # ---------------- reads ----------------
     def read(self, step: str, resource: str) -> str | None:
         kind, _, name = resource.partition(":")

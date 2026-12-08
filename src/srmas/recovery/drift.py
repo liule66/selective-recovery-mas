@@ -132,7 +132,8 @@ def drift_outcome(task: Task, env: JournaledEnvironment, truth: dict[str, Any], 
     wrong = {f"kv:{k}" for k, v in kv.items() if not _kv_match(faulty.env.kv.get(k), v)}
     true_conflicts = {o["resource"] for o in truth["overlap"] if o["resource"] in wrong and o["kind"] == "differs"}
     true_taint = {r["resource"] for r in truth["reads"] if r["resource"] in wrong}
-    all_conflicts = {c.resource for c in env.conflicts if c.outcome == "conflict"} if rec else set()
+    # A value recovery replaced under "ours wins" is in its report too, as `overwritten`.
+    all_conflicts = {c.resource for c in env.conflicts if c.outcome in ("conflict", "overwritten")} if rec else set()
     all_taint = {t["resource"] for t in rec.taint if t["resource"] != "ledger"} if rec else set()
     reported_conflicts, reported_taint = all_conflicts & known, all_taint & known
     owed = [tuple(p) for p in task.expected.payments]

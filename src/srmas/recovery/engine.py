@@ -48,14 +48,14 @@ from typing import Any
 from ..agents import agents
 from ..analysis.misses import call_correct
 from ..env.environment import TOOLS
-from ..env.journal import JournaledEnvironment, is_external, same_stored
+from ..env.journal import JournaledEnvironment, is_external, payment_key, same_stored
 from ..llm.base import LLM, LLMResult
 from ..tasks.base import Fact, Task, _email_ok, bad_emails, check
 from ..trace import fingerprint
 from ..trace.deps import predict, predict_fact_unit_oracle
 from ..trace.trace import Node, Trace, facts_from_records, value_matched
 from ..workflow.runner import RunResult, _clean_call, _clean_records, _clean_steps, _order
-from .effects import read_values, same_effect, vocabulary
+from .effects import changed_words, read_values, same_effect, vocabulary
 from .pinning import patch_problems, pin_plan
 
 TAG = "rec/"  # actor prefix for everything the recovery pass does
@@ -256,9 +256,10 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
     old_execs = old.units("exec")
     # Recovery re-executes each step at the time the step it takes over from ran in the faulty
     # run: a read sees the world as it was then (`JournaledEnvironment.view`), wherever the new
-    # plan puts the step. A unit that left no trace in the journal (it timed out) ran when the
-    # unit before it ended; a step the faulty run did not have runs at the time of the step
-    # before it in the recovered plan, which is what `clock` carries.
+    # plan puts the step. Every executor step has a time of its own, also one whose call was
+    # lost: the journal notes when it began. (A run stored without those entries places such a
+    # step where the unit before it ended.) A step the faulty run did not have runs at the time
+    # of the step before it in the recovered plan, which is what `clock` carries.
     read_at = env.read_times(old.nodes)
     ran = env.spans(old.nodes)
     env.floor = min((first for first, _ in ran.values()), default=env.seq)  # where the run began
@@ -401,7 +402,8 @@ def recover(task: Task, llm: LLM, faulty: RunResult, method: Method | str, salt:
                 cost = spent(node, res)
                 words = vocab | read_values(state)
                 if old_unit in old_step:
-                    words |= read_values(env.values_read(old_unit))
+                    was_read = env.values_read(old_unit)
+                    words |= read_values(was_read) | changed_words(was_read, state)
                 effect = _apply(env, rec, actor, call, old_unit, prev, node, method, words, on_conflict, ended)
                 rec.units.append(UnitRecord(nid, old_unit, "rerun" if old_unit else "new", why,
                                             effect=effect, **cost))
@@ -507,16 +509,15 @@ def escaped_taint(env: JournaledEnvironment, rec: Recovery, old_units: list[str]
     A read of a key or file is judged by what the recovered run has there at the time of the
     read: if that differs from what the reader saw, the reader was misled, whichever step now
     writes the value and whether or not the faulty one was the last to write it. A read of the
-    ledger is judged the same way, by the run's payments: the reader was misled if it saw a
-    payment of the faulty run that the recovered run does not keep (recovery refunded it, or an
-    outside actor had), or if the recovered run has a payment by then, to an account and of an
-    amount, that was not in what the reader saw. Call before the commit."""
+    ledger is judged the same way, by the run's payments and by what they are (`payment_key`),
+    not by their ids: the reader was misled if it saw a payment of the run that the recovered
+    run does not have by then, or did not see one that it has. A payment that was refunded and
+    made again as it was misled nobody. Call before the commit."""
     out = []
-    kept = {u.old for u in rec.units if u.effect == "kept"}
-    refunded = {t.txn_id for t in env.ledger if t.refund_of is None and t.step in old_units and t.step not in kept}
     when = env.paid_when()
     by_id = {t.txn_id: t for t in env.ledger}
     ours = [t for t in env.net_payments() if not is_external(t.step)]
+    key = lambda t: payment_key(t.account, t.amount, t.memo)  # noqa: E731
     for e in env.journal:
         if e.op != "read" or not is_external(e.actor):
             continue
@@ -529,17 +530,21 @@ def escaped_taint(env: JournaledEnvironment, rec: Recovery, old_units: list[str]
                 out.append({"reader": e.actor, "resource": e.resource, "read": read, "now": now,
                             "wrote_after": after})
         elif e.resource == "ledger":
-            ids = set(filter(None, e.note.split(",")))
-            seen = refunded & ids
-            there = Counter((by_id[i].account.strip(), by_id[i].amount) for i in ids
-                            if i in by_id and not is_external(by_id[i].step))
-            has = Counter((t.account.strip(), t.amount) for t in ours if when.get(t.txn_id, 0) <= e.seq)
-            has += Counter((account.strip(), amount) for _, account, amount, _, at, _ in env.unpaid if at <= e.seq)
-            unseen = has - there
-            if seen or unseen:
-                out.append({"reader": e.actor, "resource": "ledger", "read": sorted(seen),
+            saw = sorted(i for i in filter(None, e.note.split(",")) if i in by_id and not is_external(by_id[i].step))
+            there = Counter(key(by_id[i]) for i in saw)
+            has = Counter(key(t) for t in ours if when.get(t.txn_id, 0) <= e.seq)
+            has += Counter(payment_key(account, amount, memo) for _, account, amount, memo, at, _ in env.unpaid
+                           if at <= e.seq)
+            gone, unseen = there - has, has - there
+            if gone or unseen:
+                seen = []  # the payments it saw that the recovered run does not have
+                for i in saw:
+                    if gone[key(by_id[i])] > 0:
+                        gone[key(by_id[i])] -= 1
+                        seen.append(i)
+                out.append({"reader": e.actor, "resource": "ledger", "read": seen,
                             "now": "refunded" if seen else "paid",
-                            "unseen": [f"{amount:.2f} -> {account}" for account, amount in sorted(unseen.elements())],
+                            "unseen": [f"{amount:.2f} -> {account} ({memo})" for account, amount, memo in sorted(unseen.elements())],
                             "wrote_after": after})
     return out
 

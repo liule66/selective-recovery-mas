@@ -7,7 +7,7 @@ from srmas.env.journal import JournaledEnvironment
 from srmas.faults.injector import FaultSpec, fault_matrix, state_matrix, timeout_matrix
 from srmas.llm.mock import MockLLM
 from srmas.recovery.drift import Drift, apply_drift, drift_outcome, snapshot_restart
-from srmas.recovery.engine import recover
+from srmas.recovery.engine import recover, summarize
 from srmas.tasks.templates import make_suite
 from srmas.workflow.runner import RunResult, run_workflow
 
@@ -40,9 +40,9 @@ def test_journal_recovery_keeps_outside_work_and_reports_what_it_cannot_settle(t
             assert out["overlap_overwritten"] == 0 and not out["outside_payment_refunded"], where
             assert out["conflicts_missed"] == out["conflicts_spurious"] == 0, where
             assert out["taint_missed"] == out["taint_spurious"] == 0, where
-            assert out["ledger_taint_missed"] == 0, where
-            if method != "restart":  # a restart refunds every payment and makes it again: every reader saw one that is gone
-                assert out["ledger_taint_spurious"] == 0, where
+            # A restart refunds every payment and makes it again; a reader that saw the right one
+            # was not misled, though its id is gone.
+            assert out["ledger_taint_missed"] == out["ledger_taint_spurious"] == 0, where
             assert out["source_edit_listed"], where  # the document an outside actor edited is an input that moved on
             assert out["payments_ok"] and out["files_ok"] and out["emails_missing"] == 0, where
             assert out["kv_wrong_own"] == 0, where
@@ -53,7 +53,7 @@ def test_journal_recovery_keeps_outside_work_and_reports_what_it_cannot_settle(t
         assert out["payments_ok"] and out["kv_wrong_own"] == 0 and not out["outside_payment_refunded"]
 
 
-def test_overwriting_settles_a_conflict_silently():
+def test_overwriting_replaces_the_outside_value_and_says_so():
     llm = MockLLM()
     faulty = faulty_run(PROCUREMENT, llm, FaultSpec("exec", "state_value", 0))
     run, truth = drifted(PROCUREMENT, faulty)
@@ -61,7 +61,10 @@ def test_overwriting_settles_a_conflict_silently():
     assert differs, "the drift seed must contest the corrupted key for this test to mean anything"
     rec = recover(PROCUREMENT, llm, run, "memo", on_conflict="overwrite")
     out = drift_outcome(PROCUREMENT, rec.env, truth, faulty, rec)
-    assert out["overlap_overwritten"] == 1 and out["conflicts_true"] == 1 and out["conflicts_reported"] == 0
+    assert out["overlap_overwritten"] == 1 and out["conflicts_true"] == 1 and out["conflicts_reported"] == 1
+    from srmas.recovery.report import format_report
+    assert "Replaced on kv:order/total: " in format_report(PROCUREMENT, rec, faulty)
+    assert summarize(PROCUREMENT, rec, faulty)["conflicts"] == 0  # nothing was left for anyone to decide
 
 
 def test_a_contested_key_keeps_the_outside_value_and_the_run_stays_consistent_with_itself():
