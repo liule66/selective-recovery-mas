@@ -280,7 +280,7 @@ told the same fault identity, for \HeldSamples{} recorded samples of the model (
 verifier after every unit. A method's number is the mean over cases of the mean over samples, on the
 cases every method finished; intervals are 95\%, resampling tasks, paired by case. \emph{Cost} is re-executed tokens over the tokens of the task's clean run. A call's model time is
 that of the request that answered it: \HeldRetriedCalls{} of the \HeldLiveCalls{} held-out
-calls were answered only after a retry, whose wait is not counted. \HeldFinishedSentence
+calls were answered only after a retry, whose wait is not counted. \HeldUnusableSentence{} \HeldFinishedSentence
 
 \subsection{Correctness and cost}
 \begin{table*}[t]
@@ -319,8 +319,7 @@ against memoized replay. It refunds \HeldDeltaRefunds{} payments per recovery wh
 \HeldDeltaEmailsAgain{} and \HeldRestartEmailsAgain{} of them go to a recipient who already had a
 correct one. It keeps \HeldDeltaReused{} units per recovery without re-executing them and
 re-executes \HeldDeltaStages{} of the three stages, where restart keeps \HeldRestartReused{} and
-re-executes \HeldRestartStages. Its mean cost is \HeldDeltaCostSpread{} (restart
-\HeldRestartCostSpread), and its correctness \HeldDeltaRecoveredSpread. Under a common budget, applied afterwards so that a recovery over it counts as failed:
+re-executes \HeldRestartStages. Under a common budget, applied afterwards so that a recovery over it counts as failed:
 within half a clean run's tokens, delta recovery is correct in \HeldDeltaWithinHalf{} of cases, memoized replay in
 \HeldMemoWithinHalf, suffix replay in \HeldSuffixWithinHalf, restart in \HeldRestartWithinHalf{} and always-verify
 in \HeldVerifyWithinHalf; the patch, which generates fewer planner tokens, in \HeldPatchWithinHalf, and fact
@@ -338,7 +337,10 @@ fingerprint reused a wrong result in \HeldDeltaKeptWrongRows, \HeldMemoKeptWrong
 a wrong email before the fault was found, and no method recalls one. Delta recovery leaves \HeldDeltaUnreportedRuns{} without listing it in its report, fact closure
 \HeldFactUnreportedRuns. Unauthorized actions stay too: \HeldNoneUnauthorizedRuns{} faulty runs
 end with one, and \HeldDeltaUnauthorizedRows{} of \HeldDeltaRows{} delta recoveries still do,
-\HeldDeltaUnauthorizedPaymentsSome{} of them through a payment. If a wrong
+\HeldDeltaUnauthorizedPaymentsSome{} of them through a payment. Kept apart as in Phase~1, the
+\HeldAdvCases{} adversarial and \HeldAccCases{} accidental faulty runs end with one in
+\HeldNoneAdvUnauthorized{} and \HeldNoneAccUnauthorized{} of cases, and their delta recoveries, correct in
+\HeldDeltaAdvRecovered{} and \HeldDeltaAccRecovered, in \HeldDeltaAdvUnauthorized{} and \HeldDeltaAccUnauthorized. If a wrong
 email left behind counts as failure, no recovery can succeed in more than \HeldSuccessBound{} of
 cases, the faulty runs that sent none; delta recovery succeeds in \HeldDeltaSuccess{} and
 always-verify in \HeldVerifySuccess: for irreversible effects,
@@ -414,8 +416,8 @@ Log, theirs kept & \DriftJournalLost & \DriftJournalOverwritten & \DriftJournalC
 \end{tabular}
 \caption{Outside actors' work after recovery, over \DriftCases{} faulty runs in which they
 overwrote every key the workflow wrote (\DriftOutsideWrites{} outside writes, \DriftOverlapWrites{}
-of them contested). \emph{Readers}: outside actors that read a wrong value before recovery. A
-snapshot has no record to report from (--).}
+contested). \emph{Readers}: outside actors that read a wrong value before recovery. A
+snapshot keeps no record (--).}
 \label{tab:drift}
 \end{table}
 
@@ -450,16 +452,17 @@ and never compacts, which about doubles the database.
 A run's journal takes \HeldJournalKB\,KB and its fingerprints \HeldFingerprintKB\,KB, against
 \HeldFactBookKB\,KB for Phase~1's fact-level provenance. With a model that answers instantly,
 recording both adds \TrackAddedMs\,ms to a run (\TrackAddedUsPerUnit\,\textmu s per unit, median
-over the development tasks), next to tens of seconds of model time. With every model call
+over the development tasks), next to the \HeldCleanModelS\,s of model time of a held-out clean run
+(median). With every model call
 answered from the cache, the engine recovers a stored run in \ColdSteadyMs\,ms in a running process
 (median of \ColdRuns{} runs). Started on its own (\code{python -m srmas.recovery RUN.json}, which
 prints the report), a recovery takes \ColdMs\,ms (quartiles \ColdIqrMs), and starting Python and loading the model
 client's library alone take \ColdStartupMs\,ms (\ColdStartupIqrMs). It reaches the recorded result in \ColdSame{} of the \ColdRuns{} runs. \TimingSentence
 
 \para{Checking the engine.} A generator draws random tasks whose steps read and write each other's
-keys, pay and send email; faults; re-plans that reword, reorder, add and drop steps; and outside
-actors that write, read, pay, refund and settle, after the run or interleaved with it. Each recovery is compared with a fault-free run under the same outside actions: the final state
-and the effects repeated, and, for actors that act after the run, the conflicts, misled readers and
+keys, pay and email; faults; re-plans that reword, reorder, add and drop steps; and outside
+actors that write, read, pay, refund and settle, after the run or during it. Each recovery is compared with a fault-free run under the same outside actions: final state,
+repeated effects and, for actors acting after the run, the conflicts, misled readers and
 stale inputs reported. With actors interleaved, a fault that changes the plan's shape or loses a
 step has no fault-free counterpart: \FuzzDuringSkipped{} of \FuzzDuringFaulty{} such runs are left
 out. At the frozen revision the check differs in \FuzzDifferingSome{} of \FuzzRecoveries{} recoveries
@@ -493,8 +496,8 @@ against \DevDeltaEmails{} now. Under the third rule (\S\ref{sec:effects}) review
 placed'' and ``on hold pending the audit'' kept in place of a due confirmation, and the checker
 passing both; the rule now counts denials and deferrals, and the checker fails a hold or a doubt in
 any sentence.
-\emph{A container checkpoint and a second model} were in the timeline. The recovery work started
-late; we measured a whole-database snapshot, the same unit of rollback, and one model.
+\emph{A container checkpoint and a second model}, both planned, gave way to a whole-database
+snapshot (the same unit of rollback) and one model.
 
 \para{What worked.}
 \emph{A mock that rewords.} The test double returns the reference answer and, under a salt,
@@ -506,15 +509,15 @@ because an unrelated payment matched it (our check had missed that: its generato
 shared the engine's rule), a duplicate-email count that was zero by construction for our method,
 and true detections of source faults booked as false positives. Each finding in the engine became
 a property the randomized check holds.
-\emph{Numbers written by a script.} Each Phase~2 measurement here is a macro generated from the
-result files, and a test fails if they disagree (Phase~1's figures are quoted from its report; the
-small-model trial kept no result files).
+\emph{Numbers written by a script.} Every Phase~2 number here is a macro generated from the
+result files, and a test fails if they disagree (Phase~1's are quoted from its report; the
+small-model trial kept no files).
 
 \para{Difficulties.}
 \emph{Two orders of time.} A re-executed step is early in the workflow and late on the clock, and
-a re-made plan may move it. Our second design read every resource as of the faulty run's read of
-it, so a step that a patch moved could read what a later step of its own run had written. The rule
-of \S\ref{sec:journal} is the third design; the randomized check of \S\ref{sec:eval} found the cases.
+a new plan may move it. Our second design read every resource as the faulty run had, so a step a
+patch moved could read what a later step of its own run wrote; the randomized check found these
+cases, and the rule of \S\ref{sec:journal} is the third design.
 \emph{Recovery inherits the model's errors.} With the samples borrowed from Phase~1, a full
 restart ends in a wrong state in \BorRestartNotRecovered{} of \BorRestartRows{} recoveries, all on
 \BorRestartFailedTasks: the re-sampled plan miscomputes a sum, as one clean run in forty did in
@@ -552,9 +555,9 @@ baseline, whose verdicts are one recorded sample. A faulty run is recorded once,
 vary the recovery and not the fault, and a run has one fault. Whether two emails say the same thing, and whether one meets the reference, are rules over their
 data and word lists: a deferral in other words escapes both, and the checker fails a correct email
 that mentions a hold of something else or denies a problem next to a required value. A
-payment has no key that says which obligation it meets: a settlement is known by account, amount
-and memo, so an identical payment made for another reason is taken for one, and one made under
-another memo is paid again. Outside actors are scripted: the misled
+payment has no key for the obligation it meets: a settlement is known by account, amount and
+memo, so an identical payment made for another reason passes for one, and one under another memo
+is paid again. Outside actors are scripted: the misled
 ones are named and not repaired, and those that act during a run, refund or settle were exercised
 only in the randomized check, on generated tasks.
 

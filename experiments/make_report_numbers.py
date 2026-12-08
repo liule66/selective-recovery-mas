@@ -75,6 +75,11 @@ class Macros:
         return head + "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in sorted(self.items.items()))
 
 
+def count(n: int, word: str, words: str = "") -> str:
+    """'1 case', '2 cases'."""
+    return f"{n:,} {word if n == 1 else (words or word + 's')}"
+
+
 def num(x: float, digits: int = 2) -> str:
     return f"{x:,.{digits}f}"
 
@@ -149,7 +154,7 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}CleanUnits", num(sum(t["clean_units"] for t in meta["tasks"]) / len(meta["tasks"]), 1))
     m.put(f"{p}CleanTokens", f"{sum(t['clean_tokens'] for t in meta['tasks']) / len(meta['tasks']) / 1000:.1f}K")
     m.put(f"{p}Revision", meta["code_revision"][:7])
-    m.claim(f"{path.name} was recorded from a committed working tree", not meta.get("working_tree_dirty"))
+    m.claim(f"{path.name} was recorded from a committed working tree", meta.get("working_tree_dirty") is False)
     # A task whose clean or faulty run raised is recorded in `failures` and has no rows, and a fault
     # that finds nothing to change makes no faulty run: the text says how many of each.
     ran, failed = len(meta["tasks"]), meta["failures"]
@@ -157,7 +162,12 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}CleanOkOf", of(sum(t["clean_success"] for t in meta["tasks"]), ran))
     not_applied = sum(len(t.get("not_applied", [])) for t in meta["tasks"])
     notes = [f"{f['task_id']} stopped on {f['error_type']} and has no faulty run in any table" for f in failed]
-    notes += [f"{not_applied:,} faults found nothing to change"] if not_applied else []
+    stopped: dict[str, int] = {}  # faulty runs that raised: no case, no row
+    for f in (f for t in meta["tasks"] for f in t.get("faulty_failed", [])):
+        stopped[f["error_type"]] = stopped.get(f["error_type"], 0) + 1
+    notes += [f"{count(n, 'faulty run')} stopped on {k} and {'has' if n == 1 else 'have'} no row"
+              for k, n in sorted(stopped.items())]
+    notes += [f"{count(not_applied, 'fault')} found nothing to change"] if not_applied else []
     m.put(f"{p}FailedNote", f" ({'; '.join(notes)})" if notes else "")
     m.put(f"{p}NotFinished", int((raw.status != "ok").sum()))
     # A recovery that did not finish (it raised, a response was missing, the spend cap) is recorded,
@@ -168,13 +178,20 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         m.put(f"{p}FinishedSentence", "Every recovery finished.")
     else:
         by_method = ", ".join(f"{n:,} by {k}" for k, n in unfinished.method.value_counts().sort_index().items())
+        one = len(unfinished) == 1
         m.put(f"{p}FinishedSentence",
-              f"{len(unfinished):,} recoveries did not finish ({by_method}: "
+              f"{count(len(unfinished), 'recovery', 'recoveries')} did not finish ({by_method}: "
               + ", ".join(f"{n:,} {k.replace('_', ' ')}" for k, n in unfinished.status.value_counts().items())
-              + f"); their {len(left_out):,} cases are left out of every row, and the counts of correct "
-              "recoveries in the text count them as failures.")
+              + f"); {'its' if one else 'their'} {count(len(left_out), 'case')} "
+              + f"{'is' if len(left_out) == 1 else 'are'} left out of every row, and the counts of correct "
+              + f"recoveries in the text count {'it as a failure' if one else 'them as failures'}.")
     if meta["llm_stats"].get("live_calls"):
         m.put(f"{p}RetriedCalls", f"{meta['llm_stats'].get('retried_calls', 0):,}")
+        # Answers billed with nothing usable; the call that met one asked once more (`LLM.complete`).
+        n = meta["llm_stats"].get("unusable", 0)
+        m.put(f"{p}UnusableSentence", "No answer was cut off or malformed." if n == 0 else
+              f"{count(n, 'answer')} {'was' if n == 1 else 'were'} cut off or not JSON and asked for again; "
+              "both requests count.")
     m.put(f"{p}FailedTasks", len(meta["failures"]))
     m.put(f"{p}NoneWrongEmailRuns", int((none.bad_emails > 0).sum()))
     m.put(f"{p}NoneUnauthorizedRuns", int(none.unauthorized.astype(bool).sum()))
@@ -182,6 +199,8 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}NotApplied", sum(len(t.get("not_applied", [])) for t in meta["tasks"]))
     # Model time is reported only from a run in which every response carries its latency.
     timed = meta["llm_stats"].get("untimed_hits") == 0
+    if timed:
+        m.put(f"{p}CleanModelS", num(statistics.median(t["clean_model_s"] for t in meta["tasks"]), 0))
     served = meta["llm_stats"].get("served_by") or {}
     if served:  # the model the provider says answered the calls made in this run
         m.put(f"{p}ServedBy", ", ".join(sorted(served)).replace("_", r"\_"))
@@ -244,6 +263,18 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
     m.put(f"{p}MaxRecoveredSpread", num(100 * moves.recovered.max(), 1))
     m.put(f"{p}MaxCostSpread", num(moves.cost.max()))
 
+    # Accidental and adversarial faults apart, as Phase 1 kept them.
+    for cls, cname in (("accidental", "Acc"), ("adversarial", "Adv")):
+        sub = df[df.fault_class == cls]
+        if sub.empty:
+            continue
+        tab = method_table(sub)
+        m.put(f"{p}{cname}Cases", int((sub.method == "none").sum()))
+        for key in ("none", "delta", "restart", "verify"):
+            if key in tab.index:
+                m.put(f"{p}{NAMES[key]}{cname}Recovered", pct(tab.loc[key, "recovered"]))
+                m.put(f"{p}{NAMES[key]}{cname}Unauthorized", pct(tab.loc[key, "unauthorized"]))
+
     cases = per_case(df.assign(recovered=df.recovered.astype(float)),
                      ["recovered", "cost", "cost_price", "refunds", "emails_sent", "emails_again", "model_s"])
     labels = (("cost", "Cost"), ("cost_price", "Price"), ("refunds", "Refunds"), ("emails_sent", "Emails"),
@@ -286,9 +317,13 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
             rr, r0, d0 = t.loc["restart+reconcile"], t.loc["restart"], t.loc["delta"]
             m.claim(f"{p}: reconciling cuts a restart's refunds and emails by more than selection cuts them further",
                     all(r0[c] - rr[c] > rr[c] - d0[c] for c in ("refunds", "emails_sent")))
+            m.claim(f"{p}: reconciling cuts a restart's refunds and its emails",
+                    rr.refunds < r0.refunds and rr.emails_sent < r0.emails_sent)
         if "delta-naive" in fixed:
             m.claim(f"{p}: delta recovery without reconciling sends more emails",
                     t.loc["delta-naive", "emails_sent"] > t.loc["delta", "emails_sent"])
+        m.claim(f"{p}: unauthorized actions stay after some faulty runs and some delta recoveries",
+                none.unauthorized.astype(bool).any() and df[df.method == "delta"].unauthorized.astype(bool).any())
     # A recovery cannot recall an email, so no recovery succeeds in more cases than sent no wrong one.
     bound = float((none.bad_emails == 0).mean())
     m.put(f"{p}SuccessBound", pct(bound))
@@ -381,12 +416,16 @@ def run_macros(m: Macros, path: Path, p: str) -> None:
         m.put(f"{p}DeltaReplannedExecs", num(d.rerun_execs.mean(), 1))
         memo = df[(df.method == "memo") & df.replanned.astype(bool)]
         m.put(f"{p}MemoReplannedExecs", num(memo.rerun_execs.mean(), 1))
+        m.claim(f"{p}: pinning puts steps back, and memoized replay re-executes more executors than delta recovery",
+                d.pinned_steps.mean() > 0 and memo.rerun_execs.mean() > d.rerun_execs.mean())
         m.put(f"{p}Replanned", pct(df[df.method == "delta"].replanned.astype(float).mean(), 0))
     patch = df[(df.method == "patch") & df.replanned.astype(bool)]
     if not patch.empty:
         m.put(f"{p}PatchSetAside", pct(patch.patch_set_aside.astype(float).mean()))
         m.put(f"{p}PatchPlanTokensOut", num(patch.plan_tokens_out.mean(), 0))
         m.put(f"{p}DeltaPlanTokensOut", num(d.plan_tokens_out.mean(), 0))
+        m.claim(f"{p}: a patch generates fewer planner tokens than a fresh plan",
+                patch.plan_tokens_out.mean() < d.plan_tokens_out.mean())
 
 
 def main() -> None:
@@ -427,7 +466,7 @@ def main() -> None:
         m.put("PatchFirstFailed", int((~patch.recovered.astype(bool)).sum()))
         first_meta = json.loads((first / "tasks.json").read_text())
         m.put("PatchFirstRevision", first_meta["code_revision"][:7])
-        m.claim(f"{first.name} was recorded from a committed working tree", not first_meta.get("working_tree_dirty"))
+        m.claim(f"{first.name} was recorded from a committed working tree", first_meta.get("working_tree_dirty") is False)
         dev = root / "phase2_dev" / "recovery.csv"
         if dev.exists():  # the same faulty runs and samples, recovered by delta recovery as it is now
             now = pd.read_csv(dev, low_memory=False)
@@ -442,10 +481,13 @@ def main() -> None:
     wording = root / "phase2_dev_wording"
     if (wording / "recovery.csv").exists():
         m.claim("phase2_dev_wording was recorded from a committed working tree",
-                not json.loads((wording / "tasks.json").read_text())["working_tree_dirty"])
+                json.loads((wording / "tasks.json").read_text()).get("working_tree_dirty") is False)
         df, _ = matched(pd.read_csv(wording / "recovery.csv", low_memory=False))
         table = method_table(df)
         m.put("WordingDeltaEmails", num(table.loc["delta", "emails_sent"]))
+        if "DevDeltaEmails" in m.items:
+            m.claim("counting the step's wording as data sent more emails than delta recovery sends now",
+                    table.loc["delta", "emails_sent"] > float(m.items["DevDeltaEmails"]))
         m.put("WordingDeltaRecovered", pct(table.loc["delta", "recovered"]))
         m.put("WordingRestartRecEmails", num(table.loc["restart+reconcile", "emails_sent"]))
 
@@ -456,7 +498,7 @@ def main() -> None:
             continue
         raw = pd.read_csv(root / key / "recovery.csv", low_memory=False)
         m.claim(f"{key} was recorded from a committed working tree",
-                not json.loads((root / key / "tasks.json").read_text())["working_tree_dirty"])
+                json.loads((root / key / "tasks.json").read_text()).get("working_tree_dirty") is False)
         finished = set(raw[raw.status == "ok"].method)
         full = [k for k in ("restart", "suffix", "message", "fact", "memo") if k in finished]
         df, _ = matched(raw[raw.method.isin(full)])
@@ -522,7 +564,7 @@ def main() -> None:
         m.put("DriftJournalUnits", num(top[top.strategy == "journal"].rerun_units.mean(), 1))
         drift_meta = json.loads((drift / "tasks.json").read_text())
         m.put("DriftMethod", drift_meta["config"]["method"])
-        m.claim("phase2_drift was recorded from a committed working tree", not drift_meta.get("working_tree_dirty"))
+        m.claim("phase2_drift was recorded from a committed working tree", drift_meta.get("working_tree_dirty") is False)
         ok = d.assign(ok=d.payments_ok & d.files_ok & (d.kv_wrong_own == 0) & (d.emails_missing == 0))
         m.put("DriftWorkflowOk", f"{int(ok.ok.sum()):,}")
         m.put("DriftWorkflowOkOf", of(int(ok.ok.sum()), len(d)))
@@ -541,7 +583,7 @@ def main() -> None:
         m.put("BenchLost", int(big.outside_writes_lost_snapshot))
         bench_meta = json.loads((bench / "bench.json").read_text())
         m.put("BenchRepeats", bench_meta["config"]["repeats"])
-        m.claim("phase2_restore_bench was recorded from a committed working tree", not bench_meta.get("working_tree_dirty"))
+        m.claim("phase2_restore_bench was recorded from a committed working tree", bench_meta.get("working_tree_dirty") is False)
     tracking = root / "phase2_tracking_bench"
     if (tracking / "bench.json").exists():
         t = json.loads((tracking / "bench.json").read_text())
@@ -549,7 +591,7 @@ def main() -> None:
         m.put("TrackAddedMaxMs", num(t["max_added_ms_per_run"], 1))
         m.put("TrackAddedUsPerUnit", num(t["median_added_us_per_unit"], 0))
         m.put("TrackRepeats", t["config"]["repeats"])
-        m.claim("phase2_tracking_bench was recorded from a committed working tree", not t.get("working_tree_dirty"))
+        m.claim("phase2_tracking_bench was recorded from a committed working tree", t.get("working_tree_dirty") is False)
 
     cold = root / "phase2_cold_bench" / "cold_bench.json"
     if cold.exists():
@@ -562,7 +604,7 @@ def main() -> None:
             q1, _, q3 = statistics.quantiles([r[key] for r in c["runs"]], n=4)
             m.put(name, f"{q1:,.0f}--{q3:,.0f}")
         m.put("ColdSame", c["same_as_recorded"])
-        m.claim("phase2_cold_bench was recorded from a committed working tree", not c.get("working_tree_dirty"))
+        m.claim("phase2_cold_bench was recorded from a committed working tree", c.get("working_tree_dirty") is False)
 
     # ---- what else the machine was doing while the timings ran
     loads, cpus, unrecorded = [], set(), []
@@ -577,7 +619,7 @@ def main() -> None:
         loads += [rec["load_average"]["start"][0], rec["load_average"]["end"][0]]
         cpus.add(rec["load_average"]["cpus"])
     m.claim("every timing benchmark recorded the machine's load"
-            + (f" (not {', '.join(unrecorded)})" if unrecorded else ""), not unrecorded)
+            + (f" (not {', '.join(unrecorded)})" if unrecorded else ""), bool(loads) and not unrecorded)
     if loads:
         lo, hi = min(loads), max(loads)
         m.put("TimingSentence", f"These timings and those of Fig.~\\ref{{fig:restore}} ran on a "
@@ -605,7 +647,24 @@ def main() -> None:
             m.put(f"{prefix}DuringFaulty", f"{during['skipped'] + sum(during['cases'].values()):,}")
         m.put(f"{prefix}Revision", s["checked"]["code_revision"][:7])
         m.claim(f"{key} checked and was checked from committed working trees",
-                not s["checked"]["working_tree_dirty"] and not s["check"]["working_tree_dirty"])
+                s["checked"].get("working_tree_dirty") is False and s["check"].get("working_tree_dirty") is False)
+
+    # ---- every Phase 2 result but the two earlier runs the text cites comes from the frozen revision
+    held = root / "phase2_heldout" / "tasks.json"
+    if held.exists():
+        frozen = json.loads(held.read_text())["code_revision"]
+        for key, name in (("phase2_dev", "tasks.json"), ("phase2_dev_deterministic", "tasks.json"),
+                          ("phase2_dev_borrowed", "tasks.json"), ("phase2_drift", "tasks.json"),
+                          ("phase2_restore_bench", "bench.json"), ("phase2_tracking_bench", "bench.json"),
+                          ("phase2_cold_bench", "cold_bench.json"), ("phase2_fuzz", "summary.json"),
+                          ("phase2_fuzz_before", "summary.json")):
+            f = root / key / name
+            rec = json.loads(f.read_text()) if f.exists() else {}
+            rev = rec["check"].get("code_revision") if "check" in rec else rec.get("code_revision")
+            m.claim(f"{key} was recorded at the held-out run's revision {frozen[:7]}", rev == frozen)
+        before = root / "phase2_fuzz_before" / "summary.json"
+        m.claim("phase2_fuzz_before checked the engine as it stood before the second review (ae813f3)",
+                before.exists() and json.loads(before.read_text())["checked"]["code_revision"].startswith("ae813f3"))
 
     Path(args.out).write_text(m.render(), encoding="utf-8")
     print(f"wrote {len(m.items)} macros to {args.out}")
