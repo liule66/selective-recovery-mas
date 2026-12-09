@@ -21,7 +21,8 @@
 
 \begin{document}
 \twocolumn[{\centering{\Large Dependency-Aware Selective Recovery in Multi-Agent Workflows\par}
-\vspace{2pt}{\large Final Report \quad Option 5 Group 9 \quad CSE 291A, Fall 2026\par}\vspace{8pt}}]
+\vspace{2pt}{\large Final Report \quad Option 5 Group 9 \quad CSE 291A, Fall 2026\par}
+{\small Code and data: \url{https://github.com/liule66/selective-recovery-mas}\par}\vspace{2pt}}]
 
 \begin{abstract}
 \noindent When an agent in a multi-agent workflow turns out to have produced a faulty result, the
@@ -45,12 +46,9 @@ loses \DriftJournalLostPhrase{} and reports \DriftConflictsFoundOf{} conflicts.
 \end{abstract}
 
 \section{Introduction}
-Agents in a workflow pass results through messages and shared state, and they act on
-the world: they pay, write records and send email. When a result is later found to be wrong,
-everything computed from it is suspect. Agent frameworks offer to resume from a checkpoint or
-start over. That recomputes work the fault never touched; it repeats side effects, refunding a
-correct payment and making it again or sending a correct email twice; and it treats recovery as
-going back in time, when others may since have used the shared state.
+Agents pass results through messages and shared state before paying, writing records, and sending
+email. If a result is wrong, its downstream work is suspect. Restarting or resuming from a
+checkpoint can repeat correct operations and roll back later writes by others.
 
 Phase~1 measured the problem: of 176 injected faults on Claude Haiku, 82 reached a downstream
 agent. Tracking by stage or message never missed an affected agent but marked 97\% and 85\% of a run
@@ -569,15 +567,14 @@ invisible to recovery. The misled
 ones are named and not repaired, and those that act during a run, refund or settle were exercised
 only in the randomized check, on generated tasks.
 
-\para{Conclusion.} Selective recovery of a multi-agent workflow needs more than a dependency graph.
-The graph says what may be wrong; a fingerprint of each unit's inputs says what can be reused
-without trusting the graph; pinning keeps a model that never repeats itself from turning one
-corrected fact into a new run; and reconciling effects keeps a re-executed step from paying or
-writing twice. With all four, recovery on held-out task instances \HeldDeltaSavingPhrase{} (\HeldDeltaPropSaving{} when the fault had propagated) and reached the reference state in \HeldDeltaRecoveredOf{} recoveries, reusing a wrong
-result in \HeldDeltaKeptWrongSome. It succeeded wherever no wrong email had left before the fault was
-found (\HeldDeltaSuccess); where one had, only checking before acting helps. After the shared state
-had moved on, it lost \DriftJournalLostPhrase{} of the outside writes and said what it could not undo.
+\para{Conclusion.} Input fingerprints and plan pinning preserve valid work. Effect reconciliation
+avoids repeating unchanged operations. On held-out tasks, delta recovery \HeldDeltaSavingPhrase{}
+(\HeldDeltaPropSaving{} for propagated faults), reached the reference state in
+\HeldDeltaRecoveredOf{} recoveries, with incorrect reuse in \HeldDeltaKeptWrongSome{} of them.
+Strict success was \HeldDeltaSuccess{} because earlier wrong emails cannot be recalled. The
+journal lost \DriftJournalLostPhrase{} of the outside writes and reported conflicts.
 
+\clearpage
 {\footnotesize
 \begin{thebibliography}{99}
 \setlength{\itemsep}{0pt}

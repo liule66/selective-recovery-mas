@@ -3,6 +3,40 @@
 CSE 291A (Fall 2026) course project, Option 5 (Failure Propagation and Recovery in Multi-Agent
 Systems), group 9. Proposal: [docs/proposal.txt](docs/proposal.txt).
 
+- Final report: [PDF](report/final/main.pdf) ([LaTeX source](report/final/main.tex)).
+- Phase 1 report: [PDF](report/phase1/main.pdf). See also the [Phase 1 results](#phase-1).
+
+## Quick start (no API key)
+
+Use Python 3.13 on Linux, macOS, or WSL for the commands below. The
+[held-out run metadata](results/phase2_heldout/tasks.json) records Python 3.13.13 and the package
+versions pinned in `requirements-phase2.txt`.
+
+```bash
+git clone https://github.com/liule66/selective-recovery-mas.git
+cd selective-recovery-mas
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-phase2.txt
+python -m pip install --no-deps -e .
+
+cache=$(mktemp -d)
+cp -R results/phase1_haiku_revised/response_cache/. "$cache/"
+cp -R results/phase1_haiku_shared_state/response_cache/. "$cache/"
+cp -R results/phase2_dev/response_cache/. "$cache/"
+python -m srmas.recovery results/phase2_dev/traces/procurement-0/exec.wrong_value.0.json \
+    --method delta --llm haiku --cache-only --cache-dir "$cache"
+```
+
+The demo uses recorded model responses. Delta recovery re-executes 1 of 10 steps and reports
+`State correct; required emails present`. An exit status of 0 checks those two conditions.
+Any irreversible effects, such as earlier wrong emails, are listed separately.
+
+Run `python -m pytest -q` for the offline tests. To reproduce the evaluation, see the
+[full Phase 2 offline suite](#reproduce-the-phase-2-numbers-no-api-key-no-cost).
+
+## Overview
+
 When one agent in a multi-agent workflow emits a faulty result (a wrong, stale or fabricated value,
 an injected instruction, or a result lost to a timeout), the usual remedy is to restart the workflow
 or resume it from a checkpoint. That repeats correct work, repeats its side effects (a correct
@@ -18,13 +52,10 @@ frozen revision `d68ef5d`; every other Phase 2 result was produced at the same r
 two directories from earlier revisions that the report cites in its account of what did not work
 (listed under [Reproduce the Phase 2 numbers](#reproduce-the-phase-2-numbers-no-api-key-no-cost)).
 
-- Final report: [report/final/main.pdf](report/final/main.pdf) (source: [main.tex](report/final/main.tex)).
-  Every Phase 2 measurement in it is a macro that
-  [experiments/make_report_numbers.py](experiments/make_report_numbers.py) writes from the result
-  directories under `results/phase2_*`, and `tests/test_final_report_numbers.py` fails if the two
-  disagree.
-- Phase 1 report: [report/phase1/main.pdf](report/phase1/main.pdf); its results are summarized under
-  [Phase 1](#phase-1) below.
+Every Phase 2 measurement in the final report is a macro that
+[experiments/make_report_numbers.py](experiments/make_report_numbers.py) writes from the result
+directories under `results/phase2_*`. `tests/test_final_report_numbers.py` checks that the committed
+macros match those results.
 
 ## How recovery works
 
@@ -180,9 +211,9 @@ $2.51 on the Claude API; Phase 1 spent about $1.05 on it and $0.19 on the campus
 ## Reproduce the Phase 2 numbers (no API key, no cost)
 
 The Claude responses are committed with the results, so every Phase 2 measurement replays from
-them. Run the full suite on macOS, Linux, or WSL on Windows: the timing benchmarks use Unix load
-averages. Choose a fresh output directory outside the repository so the run records a clean
-working tree:
+them. Use the [Quick start environment](#quick-start-no-api-key) on macOS, Linux, or WSL on Windows
+because the timing benchmarks use Unix load averages. Choose a fresh output directory outside the
+repository so the run records a clean working tree:
 
 ```bash
 bash experiments/run_phase2_offline.sh /absolute/output/dir
@@ -216,19 +247,6 @@ and recomputes every row with the ones that are correct when read, as labelled b
 `RUN_DIR/email_rule_labels.json`, counted as met; the report's Limitations say what that changes.
 The rule itself was not changed after the held-out run. Both committed audits were recorded from a
 clean checkout of the frozen revision (`audit_source` in each `email_rule_audit.json`).
-
-To recover one stored faulty run and read its report, build a cache from the recorded responses:
-
-```bash
-cache=$(mktemp -d)
-cp -R results/phase1_haiku_revised/response_cache/. "$cache/"
-cp -R results/phase1_haiku_shared_state/response_cache/. results/phase2_dev/response_cache/. "$cache/"
-python -m srmas.recovery results/phase2_dev/traces/procurement-0/exec.wrong_value.0.json \
-    --method delta --llm haiku --cache-only --cache-dir "$cache"
-```
-
-An exit status of 0 means the task state is correct and all required emails are present.
-The report lists irreversible effects separately, including earlier wrong emails that remain.
 
 ## Run the live Phase 2 experiments
 
@@ -265,21 +283,6 @@ python experiments/make_report_numbers.py --results results --out report/final/n
 | `results/` | Experiment outputs, described below |
 | `report/final/`, `report/phase1/` | Final and Phase 1 reports (LaTeX and PDF) |
 | `docs/` | Proposal, grading notes, [Phase 1 reproducibility guide](docs/PHASE1_REPRODUCIBILITY.md) |
-
-## Setup
-
-Python 3.11 or later. Each committed run records its Python and package versions and the code revision in `tasks.json`.
-
-```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-python -m pip install -e ".[dev]"
-python -m pytest -q              # no API key needed
-```
-
-`requirements-phase2.txt` pins the exact package versions of the Phase 2 runs (anthropic 2.16.0,
-pandas 3.1.2) and `requirements-measurement.txt` those of the Phase 1 measurements; the install
-above takes current versions.
 
 ## Phase 1
 
@@ -349,6 +352,7 @@ Per-class results, intervals, affected stages and timing are in
 
 ### Reproduce the Phase 1 numbers (no API key, no cost)
 
+`requirements-measurement.txt` records the dependencies used for the Phase 1 measurements.
 The Claude responses are committed in `results/phase1_haiku_revised/response_cache/`. Replaying
 them re-runs every agent call from the cache (`--cache-only` fails on any miss instead of calling
 the API) and regenerates the tables and figures in about a minute:
